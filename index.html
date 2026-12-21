@@ -1,0 +1,1296 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0B1D3A">
+  <link rel="manifest" href="manifest.json">
+  <title>Paragon Agro Ltd. | FMCG Sales & Collection Analytics Dashboard</title>
+  <!-- Zero external network requests: 100% local and offline-safe -->
+  <link rel="stylesheet" href="css/dashboard.css">
+</head>
+<body>
+
+  <!-- =========================================================================
+       LOGIN GATE OVERLAY (Super Admin, Admin, General User 1, 2, 3)
+       ========================================================================= -->
+  <div id="loginGateOverlay" class="login-gate-overlay" style="display:flex;">
+    <div class="login-card">
+      <div style="display:flex; align-items:center; gap:0.75rem; margin-bottom:1rem;">
+        <div class="brand-logo" style="width:40px; height:40px; font-size:1.1rem;">PA</div>
+        <div>
+          <h2 style="margin:0; font-size:1.15rem; font-weight:800;">Paragon Sales Operations Portal</h2>
+          <p style="margin:0; font-size:0.76rem; color:var(--text-muted);">Sign in with your User ID &amp; Password (RBAC Protected)</p>
+        </div>
+      </div>
+
+      <form onsubmit="AuthManager.handleLoginSubmit(event)" style="display:flex; flex-direction:column; gap:0.75rem;">
+        <div>
+          <label for="loginUserId" style="display:block; font-size:0.75rem; font-weight:600; margin-bottom:0.25rem;">User ID</label>
+          <input id="loginUserId" type="text" class="erp-input" style="width:100%;" placeholder="e.g., superadmin, admin, user1" autocomplete="username" required>
+        </div>
+        <div>
+          <label for="loginPassword" style="display:block; font-size:0.75rem; font-weight:600; margin-bottom:0.25rem;">Password</label>
+          <input id="loginPassword" type="password" class="erp-input" style="width:100%;" placeholder="Enter password" autocomplete="current-password" required>
+        </div>
+        <div id="loginErrorMsg" style="display:none; font-size:0.76rem; color:var(--color-rose); background:rgba(244,63,94,0.12); padding:0.45rem 0.65rem; border-radius:0.4rem;"></div>
+        <button type="submit" class="btn-action btn-primary" style="width:100%; height:36px; justify-content:center; font-size:0.85rem;">
+          🔐 Sign In to Sales Dashboard
+        </button>
+      </form>
+
+      <div style="margin-top:1rem; padding-top:0.85rem; border-top:1px solid var(--border-card);">
+        <div style="font-size:0.72rem; font-weight:700; color:var(--text-muted); margin-bottom:0.5rem; text-transform:uppercase;">
+          Quick Fill Demo Credentials (Click Any Role)
+        </div>
+        <div id="demoCredentialsGrid" class="cred-quick-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Printable Header for PDF Export -->
+  <div class="print-header" style="display:none;">
+    <h1 style="font-size:20px; font-weight:800; margin-bottom:4px;">PARAGON AGRO LTD. - SALES & COLLECTION EXECUTIVE REPORT</h1>
+    <p id="printHeaderSub" style="font-size:12px; color:#475569;">Consumer Goods &amp; Poultry Division | Live Auto-Synced Period</p>
+  </div>
+
+  <div class="dashboard-app">
+    
+    <!-- Data Health Warning Banner (Only displayed if mathematical integrity check fails) -->
+    <div id="reconciliationWarningBanner" style="display:none; background:rgba(244,63,94,0.15); border:1px solid var(--color-rose); color:var(--color-rose); padding:0.75rem 1rem; border-radius:0.75rem; margin-bottom:1rem; font-weight:700; display:flex; align-items:center; gap:0.5rem;">
+      <span>🚨</span>
+      <span id="reconciliationWarningText">Data Integrity Warning: System detected mismatch in aggregated figures.</span>
+    </div>
+
+    <!-- Global Header (Compact Single Row) -->
+    <header class="global-header">
+      <div class="brand-section">
+        <div class="brand-logo" aria-hidden="true">PA</div>
+        <div class="brand-title">
+          <h1>Paragon Agro Ltd.</h1>
+        </div>
+        <div class="header-status-chips">
+          <button class="badge badge-emerald" id="dataHealthBadge" onclick="DashboardApp.openDataHealthModal()" title="Click to view mathematical reconciliation audit report" style="cursor:pointer; border:none;">
+            ✓ 100% Reconciled
+          </button>
+          <span class="badge badge-blue" id="dayPassChip" title="Auto-synced Bangladesh Working Days">
+            Day --/--
+          </span>
+          <span class="badge badge-emerald" id="poloxySyncStatusChip" title="Poloxy ERP Auto-Sync Status" style="font-size:0.68rem;">
+            ERP Sync: Ready
+          </span>
+        </div>
+      </div>
+
+      <div class="header-controls">
+        <!-- Poloxy ERP Live Sync & 30m/60m Auto-Sync Control (Admin & Super Admin) -->
+        <div class="control-group" data-perm="sync_erp" title="Auto-sync Poloxy ERP Delivery Notes every 30 or 60 minutes">
+          <button class="segmented-btn" id="poloxySyncNowBtn" onclick="PoloxySyncUI.triggerSyncNow()" style="color:var(--color-emerald); font-weight:700;">
+            🔄 Sync ERP
+          </button>
+          <select id="poloxyIntervalSelect" class="header-select" onchange="PoloxySyncUI.onIntervalChange(this.value)" aria-label="Poloxy auto sync interval">
+            <option value="30" selected>30m</option>
+            <option value="60">60m</option>
+            <option value="0">Off</option>
+          </select>
+        </div>
+
+        <!-- Notification Bell (Auto-Discovered Customers, Sales Centers & Products) -->
+        <div class="notif-bell-wrap" style="position:relative;">
+          <button class="btn-action btn-icon" onclick="PoloxySyncUI.togglePanel(event)" title="Poloxy Delivery Note Verification Notifications" aria-label="Notifications" style="position:relative;">
+            🔔
+            <span id="notifUnreadBadge" style="display:none; position:absolute; top:-4px; right:-4px; min-width:16px; height:16px; padding:0 4px; border-radius:999px; background:var(--color-rose); color:#fff; font-size:0.62rem; font-weight:800; align-items:center; justify-content:center;">0</span>
+          </button>
+          <div id="poloxyNotifPanel" class="notif-dropdown-panel" style="display:none;">
+            <div style="display:flex; align-items:center; justify-content:space-between; padding:0.55rem 0.7rem; border-bottom:1px solid var(--border-card);">
+              <strong style="font-size:0.8rem;">🔔 Poloxy Sync &amp; Discovery Alerts</strong>
+              <button type="button" class="btn-action" style="height:22px; font-size:0.68rem; padding:0 0.45rem;" onclick="PoloxySyncUI.markAllRead()">Mark all read</button>
+            </div>
+            <div id="poloxyNotifList" style="max-height:320px; overflow-y:auto; padding:0.35rem; display:flex; flex-direction:column; gap:0.3rem;"></div>
+          </div>
+        </div>
+
+        <!-- Logged-In User Chip & Sign Out -->
+        <span class="badge badge-emerald" id="loggedInUserChip" style="cursor:default;">🛡️ Super Admin</span>
+        <button class="btn-action" onclick="AuthManager.logout()" title="Sign out and switch user account" aria-label="Sign Out">
+          🚪 Logout
+        </button>
+
+        <!-- Depot Filter -->
+        <div class="control-group" title="Filter entire dashboard by distribution depot">
+          <label for="depotSelector" class="control-label">Depot:</label>
+          <select id="depotSelector" class="header-select" onchange="DashboardApp.onDepotChange(this.value)">
+            <option value="all" selected>All Depots</option>
+            <option value="dep_dhk_c">Dhaka Central</option>
+            <option value="dep_gzp">Gazipur</option>
+            <option value="dep_ctg">Chattogram</option>
+            <option value="dep_bgr">Bogura</option>
+            <option value="dep_syl">Sylhet</option>
+            <option value="dep_cml">Cumilla</option>
+          </select>
+        </div>
+
+        <!-- Period Selector -->
+        <div class="control-group" title="Select reporting period">
+          <label for="monthSelector" class="control-label">Period:</label>
+          <select id="monthSelector" class="header-select" onchange="DashboardApp.onMonthChange(this.value)">
+            <option value="2026-11" selected>Nov 2026 (1-14)</option>
+            <option value="2026-10">Oct 2026 (Full Month)</option>
+            <option value="2026-09">Sep 2026 (Full Month)</option>
+          </select>
+        </div>
+
+        <!-- Metric Unit Toggle: Value vs Volume -->
+        <div class="control-group" title="Toggle KPI cards and trend charts between BDT Value and MT Volume">
+          <button class="segmented-btn active" id="unitValBtn" onclick="DashboardApp.setUnit('value')" aria-label="Show values in BDT">Value</button>
+          <button class="segmented-btn" id="unitVolBtn" onclick="DashboardApp.setUnit('volume')" aria-label="Show volume in Metric Tons">Volume</button>
+        </div>
+
+        <!-- Number Notation Toggle -->
+        <div class="control-group" title="Toggle between Lakh/Cr and M/K number formats">
+          <button class="segmented-btn active" id="notationLakhBtn" onclick="DashboardApp.setNotation('lakh_crore')" aria-label="Lakh and Crore formatting">Lakh/Cr</button>
+          <button class="segmented-btn" id="notationIntlBtn" onclick="DashboardApp.setNotation('international')" aria-label="Million and Thousand formatting">M/K</button>
+        </div>
+
+        <!-- Theme Toggle -->
+        <button class="btn-action btn-icon" id="themeToggleBtn" onclick="DashboardApp.toggleTheme()" title="Toggle Dark/Light theme" aria-label="Toggle theme">
+          <span id="themeIcon">☀️</span>
+        </button>
+
+        <!-- Demo Controls Toggle Button -->
+        <button class="btn-action" id="demoControlsToggleBtn" onclick="DashboardApp.toggleDemoControls()" title="Simulate working days (1-30)" aria-label="Demo Controls">
+          🛠️ Demo
+        </button>
+
+        <!-- Export Actions -->
+        <button class="btn-action" onclick="DashboardApp.exportExcel()" title="Export complete multi-tab Excel spreadsheet (.xlsx)" aria-label="Export Excel">
+          📊 Excel
+        </button>
+        <button class="btn-action btn-primary" onclick="DashboardApp.printReport()" title="Generate print-styled A4 Landscape PDF report" aria-label="Print PDF Report">
+          🖨️ PDF
+        </button>
+      </div>
+    </header>
+
+    <!-- Collapsible Demo Simulation Panel (Hidden by default, opened on demand via Demo button) -->
+    <div id="demoControlsPanel" class="demo-controls-panel" style="display:none;">
+      <span style="font-size:0.75rem; color:var(--text-muted); font-weight:600;">Simulate Working Day:</span>
+      <input type="range" id="daySimulator" min="1" max="30" value="14" style="width:120px; cursor:pointer;" oninput="DashboardApp.onDaySimulate(this.value)">
+      <span id="daySimValue" style="font-size:0.8125rem; font-weight:700; min-width:20px;">14</span>
+      <button class="btn-action" style="font-size:0.7rem; padding:0.15rem 0.4rem; height:24px;" onclick="DashboardApp.resetToToday()">Reset Today</button>
+      <span style="font-size:0.7rem; color:var(--text-dim); margin-left:auto;">Adjust to evaluate dynamic run rates and pace calculations</span>
+    </div>
+
+    <!-- General User View-Only Notice Banner -->
+    <div id="generalUserViewBanner" style="display:none; align-items:center; justify-content:space-between; gap:0.5rem; background:rgba(245,158,11,0.12); border:1px solid rgba(245,158,11,0.35); color:var(--color-amber); padding:0.4rem 0.75rem; border-radius:0.5rem; margin-bottom:0.5rem; font-size:0.78rem; font-weight:600;">
+      <span>👁️ View-Only Access: You are signed in as a General User. Adding, editing, uploading, or clearing data is disabled.</span>
+    </div>
+
+    <!-- Compact Single-Row Category-Wise Dropdown Navigation Bar -->
+    <nav class="nav-dropdown-bar" role="navigation" aria-label="Main Category Navigation">
+      <button class="nav-dd-trigger active" id="navTrigger-overview" onclick="DashboardApp.switchTab('overview')">
+        📈 Executive Overview
+      </button>
+
+      <!-- Analytics Dropdown -->
+      <div class="nav-dd-group" id="navGroupAnalytics">
+        <button class="nav-dd-trigger" id="navTrigger-analytics" onclick="DashboardApp.toggleNavDropdown('navGroupAnalytics', event)" aria-haspopup="true">
+          📊 Analytics <span class="dd-caret">▾</span>
+        </button>
+        <div class="nav-dd-menu">
+          <button class="nav-dd-item" id="tab-categories" onclick="DashboardApp.switchTab('categories')">
+            <span>📦 Product Categories</span><span class="tab-badge">7</span>
+          </button>
+          <button class="nav-dd-item" id="tab-channels" onclick="DashboardApp.switchTab('channels')">
+            <span>🏬 Channel Performance</span><span class="tab-badge">6</span>
+          </button>
+          <button class="nav-dd-item" id="tab-collections" onclick="DashboardApp.switchTab('collections')">
+            <span>💰 Collection &amp; Recovery</span>
+          </button>
+          <button class="nav-dd-item" id="tab-salespersons" onclick="DashboardApp.switchTab('salespersons')">
+            <span>👥 Salesperson Leaderboard</span><span class="tab-badge">12</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Operations Dropdown -->
+      <div class="nav-dd-group" id="navGroupOperations">
+        <button class="nav-dd-trigger" id="navTrigger-operations" onclick="DashboardApp.toggleNavDropdown('navGroupOperations', event)" aria-haspopup="true">
+          ⚙️ Operations <span class="tab-badge" id="navOpsTotalBadge" style="background:rgba(244,63,94,0.18); color:var(--color-rose);">241</span> <span class="dd-caret">▾</span>
+        </button>
+        <div class="nav-dd-menu">
+          <button class="nav-dd-item" id="tab-incharge" onclick="DashboardApp.switchTab('incharge')">
+            <span>⚠️ Incharge Gaps</span><span class="tab-badge" id="ddBadgeIncharge" style="background:rgba(244,63,94,0.18); color:var(--color-rose);">201</span>
+          </button>
+          <button class="nav-dd-item" id="tab-suggestions" onclick="DashboardApp.switchTab('suggestions')">
+            <span>✨ ERP Suggestions</span><span class="tab-badge" id="ddBadgeSuggestions" style="background:rgba(245,158,11,0.18); color:var(--color-amber);">40</span>
+          </button>
+          <button class="nav-dd-item" id="tab-targets" onclick="DashboardApp.switchTab('targets')">
+            <span>🎯 Targets &amp; Bulk Upload</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Master Data Dropdown (Admin & Super Admin ONLY — Hidden for General Users) -->
+      <div class="nav-dd-group" id="navGroupMaster" style="display:none;">
+        <button class="nav-dd-trigger" id="navTrigger-master" onclick="DashboardApp.toggleNavDropdown('navGroupMaster', event)" aria-haspopup="true">
+          🗂️ Master Data <span class="dd-caret">▾</span>
+        </button>
+        <div class="nav-dd-menu">
+          <button class="nav-dd-item" id="tab-customers" onclick="DashboardApp.switchTab('customers')">
+            <span>👤 Customers Master</span><span class="tab-badge" id="ddBadgeCustomers">810</span>
+          </button>
+          <button class="nav-dd-item" id="tab-centers" onclick="DashboardApp.switchTab('centers')">
+            <span>🏢 Sales Centers &amp; SKUs</span><span class="tab-badge" id="ddBadgeCenters">10</span>
+          </button>
+          <button class="nav-dd-item" id="tab-employees" onclick="DashboardApp.switchTab('employees')">
+            <span>🧑‍💼 Employees (SR/Incharge/Mgr)</span><span class="tab-badge" id="ddBadgeEmployees">60</span>
+          </button>
+          <button class="nav-dd-item" id="tab-chmaster" onclick="DashboardApp.switchTab('chmaster')">
+            <span>🌐 Channels &amp; Sub-Channels</span><span class="tab-badge" id="ddBadgeChannels">9</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Super Admin Dropdown (ONLY visible to Super Admin) -->
+      <div class="nav-dd-group" id="navGroupSuperAdmin" style="display:none;">
+        <button class="nav-dd-trigger" id="navTrigger-superadmin" onclick="DashboardApp.toggleNavDropdown('navGroupSuperAdmin', event)" aria-haspopup="true" style="border-color:rgba(16,185,129,0.4);">
+          🛡️ Super Admin <span class="dd-caret">▾</span>
+        </button>
+        <div class="nav-dd-menu">
+          <button class="nav-dd-item" id="tab-users" onclick="DashboardApp.switchTab('users')">
+            <span>🔑 User Accounts &amp; Passwords</span>
+          </button>
+          <button class="nav-dd-item" id="tab-dataclear" onclick="DashboardApp.switchTab('dataclear')">
+            <span>🧹 Demo Data &amp; Date Clear</span>
+          </button>
+        </div>
+      </div>
+
+      <span class="nav-active-pill" id="activeViewIndicator">Viewing: Executive Overview</span>
+    </nav>
+
+    <!-- =========================================================================
+         TAB 1: EXECUTIVE OVERVIEW
+         ========================================================================= -->
+    <div id="view-overview" class="tab-view-content">
+      
+      <!-- Bento KPI Grid: Row 1 (Sales) & Row 2 (Collections) -->
+      <div class="bento-kpi-grid" id="executiveKpiGrid">
+        <!-- Populated by JS -->
+      </div>
+
+      <!-- Needs Attention / Action Required Panel (Section 7 Feature) -->
+      <div class="analytics-card" style="margin-bottom:0.65rem;">
+        <div class="analytics-card-header">
+          <div>
+            <h2 class="analytics-card-title">
+              <span style="color:var(--color-rose);">⚠️</span> Operational Action Items (Needs Immediate Attention)
+            </h2>
+            <p class="analytics-card-subtitle">Accounts, territory officers, and categories lagging behind expected pace</p>
+          </div>
+          <span class="badge badge-rose" id="actionItemsCountBadge">3 Items</span>
+        </div>
+        <div class="needs-attention-grid" id="needsAttentionGrid">
+          <!-- Populated by JS -->
+        </div>
+      </div>
+
+      <!-- Executive Charts Panel: Daily Trend & 6-Month Trend & Category Share -->
+      <div class="chart-panel-grid two-col">
+        <div class="analytics-card">
+          <div class="analytics-card-header">
+            <div>
+              <h2 class="analytics-card-title">Daily Sales vs Daily Collection (MTD November 2026)</h2>
+              <p class="analytics-card-subtitle">Daily realization vs daily target run rate line (Days 1 to 14 actuals)</p>
+            </div>
+            <span class="badge badge-emerald" id="trendUnitBadge">Value (BDT)</span>
+          </div>
+          <div style="height: 250px; position:relative;">
+            <canvas id="dailyTrendChart"></canvas>
+          </div>
+        </div>
+
+        <div class="analytics-card">
+          <div class="analytics-card-header">
+            <div>
+              <h2 class="analytics-card-title">Category Sales Contribution Share</h2>
+              <p class="analytics-card-subtitle">Percentage volume & value contribution across 7 key FMCG categories</p>
+            </div>
+          </div>
+          <div style="height: 250px; position:relative;">
+            <canvas id="categoryShareChart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- 6-Month Trend Chart (Section 7 Feature) -->
+      <div class="analytics-card" style="margin-bottom:0.65rem;">
+        <div class="analytics-card-header">
+          <div>
+            <h2 class="analytics-card-title">6-Month Macro Performance Trend (Jun 2026 - Nov 2026)</h2>
+            <p class="analytics-card-subtitle">Monthly Sales Target vs Actual Sales vs Realized Collection trajectory</p>
+          </div>
+          <span class="badge badge-blue">Historical Trend</span>
+        </div>
+        <div style="height: 230px; position:relative;">
+          <canvas id="sixMonthTrendChart"></canvas>
+        </div>
+      </div>
+
+      <!-- Quick Executive Summary Tables (Two Columns) -->
+      <div class="chart-panel-grid" style="grid-template-columns: repeat(auto-fit, minmax(440px, 1fr));">
+        
+        <!-- Category Summary Quick Glance -->
+        <div class="analytics-card">
+          <div class="analytics-card-header">
+            <h2 class="analytics-card-title">Category Performance Summary</h2>
+            <button class="btn-action" style="font-size:0.75rem; padding:0.25rem 0.5rem;" onclick="DashboardApp.switchTab('categories')">View All (7) →</button>
+          </div>
+          <div class="table-responsive">
+            <table class="enterprise-table">
+              <thead>
+                <tr>
+                  <th>Category</th>
+                  <th>MTD Target</th>
+                  <th>Actual Sales</th>
+                  <th>Ach %</th>
+                  <th>Growth vs LM</th>
+                </tr>
+              </thead>
+              <tbody id="quickCategoriesBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Channel Performance Quick Glance -->
+        <div class="analytics-card">
+          <div class="analytics-card-header">
+            <h2 class="analytics-card-title">Channel Performance & Efficiency</h2>
+            <button class="btn-action" style="font-size:0.75rem; padding:0.25rem 0.5rem;" onclick="DashboardApp.switchTab('channels')">View All (6) →</button>
+          </div>
+          <div class="table-responsive">
+            <table class="enterprise-table">
+              <thead>
+                <tr>
+                  <th>Channel</th>
+                  <th>Sales Ach %</th>
+                  <th>Coll Ach %</th>
+                  <th>Efficiency</th>
+                  <th>Outstanding</th>
+                </tr>
+              </thead>
+              <tbody id="quickChannelsBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+      </div>
+
+    </div>
+
+    <!-- =========================================================================
+         TAB 2: PRODUCT CATEGORY ANALYTICS (Value & Volume Together)
+         ========================================================================= -->
+    <div id="view-categories" class="tab-view-content" style="display:none;">
+      <div class="analytics-card">
+        <div class="analytics-card-header">
+          <div>
+            <h2 class="analytics-card-title">Product Category Analytics (Value & Volume Coordinated)</h2>
+            <p class="analytics-card-subtitle">Click any category row to inspect Channel Split & Top SKUs slide-over drawer</p>
+          </div>
+          <button class="btn-action" onclick="DashboardApp.exportCategoriesTable()">📥 Export Categories</button>
+        </div>
+
+        <div class="table-responsive">
+          <table class="enterprise-table" id="categoriesTable">
+            <thead>
+              <!-- Top Grouped Header Row -->
+              <tr>
+                <th rowspan="2" style="vertical-align:bottom;">Category Name</th>
+                <th colspan="5" class="table-group-header-val">Sales Value (BDT)</th>
+                <th colspan="5" class="table-group-header-vol">Sales Volume</th>
+                <th rowspan="2" style="vertical-align:bottom;">Share %</th>
+                <th rowspan="2" style="vertical-align:bottom;">Action</th>
+              </tr>
+              <!-- Sub Header Row -->
+              <tr>
+                <th>Monthly Target</th>
+                <th>MTD Target</th>
+                <th>Actual MTD Sales</th>
+                <th>Sales Ach %</th>
+                <th>Growth vs LM</th>
+
+                <th>Monthly Target Vol</th>
+                <th>MTD Target Vol</th>
+                <th>Actual MTD Vol</th>
+                <th>Vol Ach %</th>
+                <th>Unit</th>
+              </tr>
+            </thead>
+            <tbody id="categoriesTableBody"></tbody>
+            <tfoot id="categoriesTableFoot"></tfoot>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- =========================================================================
+         TAB 3: CHANNEL PERFORMANCE (Value & Volume Together)
+         ========================================================================= -->
+    <div id="view-channels" class="tab-view-content" style="display:none;">
+      <div class="analytics-card">
+        <div class="analytics-card-header">
+          <div>
+            <h2 class="analytics-card-title">Channel Performance & Receivables Matrix</h2>
+            <p class="analytics-card-subtitle">Commercial supply, sales volume in MT, realization, and credit exposure</p>
+          </div>
+          <button class="btn-action" onclick="DashboardApp.exportChannelsTable()">📥 Export Channels</button>
+        </div>
+
+        <div class="table-responsive">
+          <table class="enterprise-table" id="channelsTable">
+            <thead>
+              <tr>
+                <th rowspan="2" style="vertical-align:bottom;">Channel Name</th>
+                <th colspan="4" class="table-group-header-val">Sales Performance (Value & Volume)</th>
+                <th colspan="4" class="table-group-header-vol">Collection Realization</th>
+                <th colspan="3" style="text-align:center;">Credit Exposure & Aging</th>
+                <th rowspan="2" style="vertical-align:bottom;">Action</th>
+              </tr>
+              <tr>
+                <th>Monthly Sales Target</th>
+                <th>MTD Actual Sales</th>
+                <th>Sales Ach %</th>
+                <th>Volume (MT)</th>
+
+                <th>Monthly Coll Target</th>
+                <th>MTD Actual Coll</th>
+                <th>Coll Ach % (vs MTD)</th>
+                <th>Coll Efficiency</th>
+
+                <th>Opening Due (Nov 1)</th>
+                <th>Closing Outstanding</th>
+                <th>Overdue >30d</th>
+              </tr>
+            </thead>
+            <tbody id="channelsTableBody"></tbody>
+            <tfoot id="channelsTableFoot"></tfoot>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- =========================================================================
+         TAB 4: COLLECTION & RECOVERY TRACKER (CFO Credit Matrix)
+         ========================================================================= -->
+    <div id="view-collections" class="tab-view-content" style="display:none;">
+      
+      <!-- Dual Bar Chart: Sales vs Collection by Channel -->
+      <div class="analytics-card" style="margin-bottom:0.65rem;">
+        <div class="analytics-card-header">
+          <div>
+            <h2 class="analytics-card-title">Channel-wise MTD Sales vs MTD Collection Comparison</h2>
+            <p class="analytics-card-subtitle">Evaluating cash recovery velocity against goods supplied</p>
+          </div>
+        </div>
+        <div style="height: 240px; position:relative;">
+          <canvas id="channelCollComparisonChart"></canvas>
+        </div>
+      </div>
+
+      <!-- Recovery Matrix Table -->
+      <div class="analytics-card">
+        <div class="analytics-card-header">
+          <div>
+            <h2 class="analytics-card-title">Collection & Credit Recovery Matrix (Formula Audited)</h2>
+            <p class="analytics-card-subtitle">Closing Outstanding = Opening Due (Nov 1) + Current Sales - Actual Collection</p>
+          </div>
+          <button class="btn-action" onclick="DashboardApp.exportRecoveryTable()">📥 Export Matrix</button>
+        </div>
+
+        <div class="table-responsive">
+          <table class="enterprise-table" id="recoveryTable">
+            <thead>
+              <tr>
+                <th>Channel</th>
+                <th>Opening Due (Nov 1)</th>
+                <th>MTD Credit Sales</th>
+                <th>MTD Coll Target</th>
+                <th>Actual MTD Collection</th>
+                <th>Closing Outstanding</th>
+                <th>Net Gap (Sales - Coll)</th>
+                <th>Coll Ach %</th>
+                <th>Aging 0-30d</th>
+                <th>Aging 31-60d</th>
+                <th>Aging 60+d</th>
+                <th>Risk Status</th>
+              </tr>
+            </thead>
+            <tbody id="recoveryTableBody"></tbody>
+            <tfoot id="recoveryTableFoot"></tfoot>
+          </table>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- =========================================================================
+         TAB 5: SALESPERSON PERFORMANCE LEADERBOARD (All 12 Officers Reconciled)
+         ========================================================================= -->
+    <div id="view-salespersons" class="tab-view-content" style="display:none;">
+      <div class="analytics-card">
+        <div class="analytics-card-header">
+          <div>
+            <h2 class="analytics-card-title">Salesperson Performance & Portfolio Leaderboard</h2>
+            <p class="analytics-card-subtitle">Ranked by achievement against prorated MTD targets • 100% portfolio reconciled</p>
+          </div>
+          
+          <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+            <input type="text" id="spSearchInput" placeholder="🔍 Search officer, code or territory..." style="background:var(--bg-subtle); border:1px solid var(--border-card); color:var(--text-main); font-size:0.8125rem; padding:0.4rem 0.75rem; border-radius:0.5rem; outline:none;" oninput="DashboardApp.filterSalespersons()" aria-label="Search salesperson">
+            
+            <select id="spChannelFilter" class="header-select" style="background:var(--bg-subtle); border:1px solid var(--border-card); border-radius:0.5rem; padding:0.35rem 0.5rem;" onchange="DashboardApp.filterSalespersons()" aria-label="Filter by channel">
+              <option value="all">All Channels</option>
+              <option value="chn_mt">Modern Trade</option>
+              <option value="chn_gt_frz">GT Frozen</option>
+              <option value="chn_gt_gen">General Trade</option>
+              <option value="chn_ka">Key Accounts</option>
+              <option value="chn_corp">Corporate</option>
+              <option value="chn_exp">Export</option>
+            </select>
+
+            <button class="btn-action" onclick="DashboardApp.exportSalespersonsTable()">📥 Export</button>
+          </div>
+        </div>
+
+        <div class="table-responsive">
+          <table class="enterprise-table" id="salespersonTable">
+            <thead>
+              <tr>
+                <th>Rank</th>
+                <th>Employee & Code</th>
+                <th>Channel & Territory</th>
+                <th>Depot</th>
+                <th>MTD Sales Target</th>
+                <th>Actual MTD Sales</th>
+                <th>Sales Ach %</th>
+                <th>MTD Coll Target</th>
+                <th>Actual MTD Coll</th>
+                <th>Coll Ach %</th>
+                <th>Closing Outstanding</th>
+                <th>Overdue %</th>
+                <th>Pace Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="salespersonTableBody"></tbody>
+            <tfoot id="salespersonTableFoot"></tfoot>
+          </table>
+        </div>
+
+        <!-- Empty State Container -->
+        <div id="salespersonEmptyState" style="display:none; text-align:center; padding:3rem 1rem;">
+          <div style="font-size:2rem; margin-bottom:0.5rem;">🔍</div>
+          <h3 style="font-size:1.1rem; font-weight:700; margin-bottom:0.25rem;">No Officers Found</h3>
+          <p style="font-size:0.8125rem; color:var(--text-muted); margin-bottom:1rem;">No salesperson matches your current search or channel filter criteria.</p>
+          <button class="btn-action btn-primary" onclick="DashboardApp.resetSpFilters()">Reset Filters</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- =========================================================================
+         TAB 6: INCHARGE GAP MANAGEMENT (GT Frozen Priority + Bulk Assign SR)
+         ========================================================================= -->
+    <div id="view-incharge" class="tab-view-content" style="display:none;">
+      <div class="analytics-card">
+        <div class="analytics-card-header" style="flex-wrap:wrap; gap:0.75rem;">
+          <div>
+            <h2 class="analytics-card-title">⚠️ Incharge Gap Management (Party Master Synced)</h2>
+            <p class="analytics-card-subtitle">Accounts with <code>responsible_type = 'incharge'</code>. GT Frozen gaps are pinned first and highlighted in bold red.</p>
+          </div>
+          <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+            <button class="btn-action btn-primary" id="bulkAssignSrBtn" style="display:none;" onclick="ERPModules.openAssignModal()">👤 Bulk Assign SR</button>
+            <button class="btn-action" onclick="ERPModules.exportInchargeGaps()">📥 Export Gaps (.xlsx)</button>
+            <button class="btn-action" onclick="ERPModules.resetDemoEdits()" title="Restore initial Excel snapshot">↺ Reset</button>
+          </div>
+        </div>
+
+        <div id="inchargeSummaryBar" style="display:flex; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.75rem;"></div>
+
+        <div class="erp-filter-bar">
+          <input type="text" placeholder="Search customer, ERP code, region, incharge..." oninput="ERPModules.state.inchargeSearch=this.value; ERPModules.renderInchargeTab();" class="erp-input" aria-label="Search incharge gaps">
+          <select onchange="ERPModules.state.inchargeChannel=this.value; ERPModules.renderInchargeTab();" class="header-select" aria-label="Filter by channel">
+            <option value="ALL">All Permitted Channels</option>
+            <option value="GT_FROZEN">GT Frozen</option>
+            <option value="GT_TEA">GT Tea</option>
+            <option value="KA">Key Accounts</option>
+            <option value="MT">Modern Trade</option>
+          </select>
+          <select onchange="ERPModules.state.inchargeGapTier=this.value; ERPModules.renderInchargeTab();" class="header-select" aria-label="Filter by gap days">
+            <option value="all">All Gap Days</option>
+            <option value="90plus">Critical (90+ Days)</option>
+            <option value="31_90">Warning (31–90 Days)</option>
+            <option value="0_30">Recent (0–30 Days)</option>
+          </select>
+        </div>
+
+        <div class="table-responsive" style="max-height:540px; overflow-y:auto;">
+          <table class="enterprise-table">
+            <thead>
+              <tr>
+                <th style="width:36px;"><input type="checkbox" onchange="ERPModules.toggleSelectAllGaps(this.checked)" aria-label="Select all visible gaps"></th>
+                <th class="sticky-col">Customer &amp; ERP Code</th>
+                <th>Channel</th>
+                <th>Coverage</th>
+                <th>Current Incharge</th>
+                <th>Gap Days</th>
+                <th>Monthly Target</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="inchargeGapTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- =========================================================================
+         TAB 7: SYNC SUGGESTIONS REVIEW (Confidence Engine + Bulk Approve/Reject)
+         ========================================================================= -->
+    <div id="view-suggestions" class="tab-view-content" style="display:none;">
+      <div class="analytics-card">
+        <div class="analytics-card-header" style="flex-wrap:wrap; gap:0.75rem;">
+          <div>
+            <h2 class="analytics-card-title">✨ ERP Sync Suggestions Review</h2>
+            <p class="analytics-card-subtitle">Confidence Formula: Base (0.50) + Geography (0.20) + Channel History (0.15) + SR Workload Balance (0.15). Approving auto-assigns the SR.</p>
+          </div>
+          <div id="suggestionsBulkActions" style="display:none; gap:0.5rem; align-items:center;">
+            <span style="font-size:0.78rem; color:var(--text-muted);"><strong id="sugSelectedCount">0</strong> selected</span>
+            <button class="btn-action btn-primary" onclick="ERPModules.reviewSuggestions(null, 'approved')">✓ Bulk Approve</button>
+            <button class="btn-action" style="color:var(--color-rose);" onclick="ERPModules.reviewSuggestions(null, 'rejected')">✕ Bulk Reject</button>
+          </div>
+        </div>
+
+        <div class="erp-filter-bar">
+          <select onchange="ERPModules.state.sugType=this.value; ERPModules.renderSuggestionsTab();" class="header-select" aria-label="Suggestion type filter">
+            <option value="all">All Entity Types</option>
+            <option value="customer">Customer SR Assignment</option>
+            <option value="product">Product Category Mapping</option>
+          </select>
+          <select onchange="ERPModules.state.sugStatus=this.value; ERPModules.renderSuggestionsTab();" class="header-select" aria-label="Suggestion status filter">
+            <option value="pending" selected>Pending Review</option>
+            <option value="approved">Approved</option>
+            <option value="rejected">Rejected</option>
+            <option value="all">All Statuses</option>
+          </select>
+          <select onchange="ERPModules.state.sugConfidence=this.value; ERPModules.renderSuggestionsTab();" class="header-select" aria-label="Confidence tier filter">
+            <option value="all">All Confidence Tiers</option>
+            <option value="high">High (≥ 80% — Green)</option>
+            <option value="medium">Medium (50–79% — Amber)</option>
+            <option value="low">Low (&lt; 50% — Red)</option>
+          </select>
+        </div>
+
+        <div class="table-responsive" style="max-height:520px; overflow-y:auto;">
+          <table class="enterprise-table">
+            <thead>
+              <tr>
+                <th style="width:36px;">Sel</th>
+                <th>Type</th>
+                <th>ERP / SKU</th>
+                <th>Entity Name</th>
+                <th>Channel</th>
+                <th>Suggested Assignment / Category</th>
+                <th>Confidence</th>
+                <th>Review</th>
+              </tr>
+            </thead>
+            <tbody id="suggestionsTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- =========================================================================
+         TAB 8: SALES CENTERS CRUD + PRODUCTS & CHANNEL CATEGORIES
+         ========================================================================= -->
+    <div id="view-centers" class="tab-view-content" style="display:none;">
+      <div class="analytics-card" style="margin-bottom:0.85rem;">
+        <div class="analytics-card-header">
+          <div>
+            <h2 class="analytics-card-title">🏢 Sales Centers &amp; Depots Management</h2>
+            <p class="analytics-card-subtitle">Admin &amp; Super Admin can add/edit sales centers; General Users have view-only access</p>
+          </div>
+          <button class="btn-action btn-primary" data-perm="add_sales_center" onclick="ERPModules.openSalesCenterModal()">+ Add Sales Center</button>
+        </div>
+        <div class="table-responsive">
+          <table class="enterprise-table">
+            <thead>
+              <tr>
+                <th>Code</th><th>Sales Center Name</th><th>Region</th><th>Top Channel</th><th>Manager</th><th>Accounts</th><th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="salesCentersTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="chart-panel-grid two-col">
+        <div class="analytics-card">
+          <div class="analytics-card-header">
+            <div>
+              <h2 class="analytics-card-title">📂 Channel-Specific Product Categories</h2>
+              <p class="analytics-card-subtitle">Adding new Product Categories is restricted to Super Admin</p>
+            </div>
+            <select onchange="ERPModules.state.selectedCatalogChannel=this.value; ERPModules.renderSalesCentersTab();" class="header-select" aria-label="Filter categories by channel">
+              <option value="ALL">All 9 Channels</option>
+              <option value="GT_TEA">GT Tea</option>
+              <option value="GT_FROZEN">GT Frozen</option>
+              <option value="KA">Key Accounts</option>
+              <option value="MT">Modern Trade (All 5 Sub)</option>
+              <option value="MT_FROZEN">↳ MT Frozen</option>
+              <option value="MT_DAIRY">↳ MT Dairy</option>
+              <option value="MT_DRY_FOOD">↳ MT Dry Food</option>
+              <option value="MT_EGG">↳ MT Egg</option>
+              <option value="MT_PROCESS_CHICKEN">↳ MT Process Chicken</option>
+            </select>
+          </div>
+
+          <form id="addCategoryForm" data-perm="add_category" onsubmit="ERPModules.addNewCategory(event)" class="erp-inline-form">
+            <input id="newCatCode" class="erp-input" placeholder="Code (e.g. MT_FRZ_NEW)" required>
+            <input id="newCatName" class="erp-input" placeholder="Category Name" required>
+            <select id="newCatChannel" class="header-select"></select>
+            <input id="newCatFactor" type="number" class="inline-num-input" value="12" min="1" title="Default Conversion Factor">
+            <button type="submit" class="btn-action btn-primary">+ Add Category (Super Admin)</button>
+          </form>
+
+          <div class="table-responsive">
+            <table class="enterprise-table">
+              <thead><tr><th>Code</th><th>Category Name</th><th>Sub-Channel</th><th>Factor</th></tr></thead>
+              <tbody id="channelCategoriesTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="analytics-card">
+          <div class="analytics-card-header">
+            <div>
+              <h2 class="analytics-card-title">📦 Products / SKUs &amp; UOM Conversion</h2>
+              <p class="analytics-card-subtitle">Admin &amp; Super Admin can add new products with UOM conversion multipliers</p>
+            </div>
+          </div>
+
+          <form id="addProductForm" data-perm="add_product" onsubmit="ERPModules.addNewProduct(event)" class="erp-inline-form">
+            <input id="newProdSku" class="erp-input" placeholder="SKU (e.g. FRZ-MOMO24)" required>
+            <input id="newProdName" class="erp-input" placeholder="Product Name" required>
+            <select id="newProdCat" class="header-select"></select>
+            <input id="newProdBaseUom" class="erp-input" style="max-width:75px;" value="PKT" placeholder="Base">
+            <input id="newProdConvUom" class="erp-input" style="max-width:75px;" value="CTN" placeholder="Alt">
+            <input id="newProdFactor" type="number" class="inline-num-input" style="width:72px;" value="12" min="1">
+            <button type="submit" class="btn-action btn-primary">+ Add Product</button>
+          </form>
+
+          <div class="table-responsive">
+            <table class="enterprise-table">
+              <thead><tr><th>SKU</th><th>Product Name</th><th>Sub-Channel</th><th>Category</th><th>UOM Conversion</th></tr></thead>
+              <tbody id="skuConversionTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- =========================================================================
+         TAB 9: TARGETS (SR-Wise, Product Category-Wise, Channel-Wise) + BULK UPLOAD
+         ========================================================================= -->
+    <div id="view-targets" class="tab-view-content" style="display:none;">
+      <div class="analytics-card">
+        <div class="analytics-card-header" style="flex-wrap:wrap; gap:0.5rem;">
+          <div>
+            <h2 class="analytics-card-title">🎯 Targets Management &amp; Bulk Excel Upload</h2>
+            <p class="analytics-card-subtitle">Add or bulk upload SR-wise, Product Category-wise, and Channel-wise targets (Admin &amp; Super Admin)</p>
+          </div>
+          <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+            <button class="segmented-btn active" id="tgtSubBtn-sr" onclick="ERPModules.switchTargetSubTab('sr')">👤 SR-Wise</button>
+            <button class="segmented-btn" id="tgtSubBtn-category" onclick="ERPModules.switchTargetSubTab('category')">📦 Category-Wise</button>
+            <button class="segmented-btn" id="tgtSubBtn-channel" onclick="ERPModules.switchTargetSubTab('channel')">🏬 Channel-Wise</button>
+            <button class="segmented-btn" id="tgtSubBtn-bulk" data-perm="bulk_upload" onclick="ERPModules.switchTargetSubTab('bulk')">📤 Bulk Upload (.xlsx/.csv)</button>
+            <button class="btn-action" onclick="ERPModules.exportTargetMatrix()">📥 Export</button>
+          </div>
+        </div>
+
+        <!-- Sub-panel 1: SR-Wise Targets -->
+        <div id="tgtSubPanel-sr">
+          <form id="addSrTargetForm" data-perm="manage_targets" onsubmit="ERPModules.addSrTarget(event)" class="erp-inline-form">
+            <input id="addSrTgtName" class="erp-input" placeholder="SR / Incharge Name" required>
+            <select id="addSrTgtChannel" class="header-select">
+              <option value="GT_FROZEN">GT Frozen</option>
+              <option value="GT_TEA">GT Tea</option>
+              <option value="KA">Key Accounts</option>
+              <option value="MT">Modern Trade</option>
+            </select>
+            <input id="addSrTgtRegion" class="erp-input" style="max-width:130px;" placeholder="Region">
+            <input id="addSrTgtMonth" class="erp-input" style="max-width:110px;" value="2026-11" placeholder="YYYY-MM">
+            <input id="addSrTgtAmt" type="number" class="inline-num-input" placeholder="Target BDT" required>
+            <input id="addSrTgtAct" type="number" class="inline-num-input" placeholder="Actual BDT" value="0">
+            <button type="submit" class="btn-action btn-primary">+ Add SR Target</button>
+          </form>
+
+          <div class="erp-filter-bar">
+            <select onchange="ERPModules.state.targetMonth=this.value; ERPModules.renderTargetsTab();" class="header-select">
+              <option value="2026-11" selected>November 2026</option>
+              <option value="2026-12">December 2026</option>
+              <option value="2026-10">October 2026</option>
+              <option value="2026-09">September 2026</option>
+              <option value="ALL">All Months</option>
+            </select>
+            <select onchange="ERPModules.state.targetChannel=this.value; ERPModules.renderTargetsTab();" class="header-select">
+              <option value="ALL">All Top-Level Channels</option>
+              <option value="GT_FROZEN">GT Frozen</option>
+              <option value="GT_TEA">GT Tea</option>
+              <option value="KA">Key Accounts</option>
+              <option value="MT">Modern Trade</option>
+            </select>
+          </div>
+          <div class="table-responsive">
+            <table class="enterprise-table">
+              <thead><tr><th>SR / Incharge</th><th>Channel</th><th>Month</th><th>Target (BDT)</th><th>Actual (BDT)</th><th>Variance</th><th>Achievement</th></tr></thead>
+              <tbody id="srTargetMatrixBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Sub-panel 2: Product Category-Wise Targets -->
+        <div id="tgtSubPanel-category" style="display:none;">
+          <form id="addCatTargetForm" data-perm="manage_targets" onsubmit="ERPModules.addCategoryTarget(event)" class="erp-inline-form">
+            <select id="addCatTgtCategory" class="header-select"></select>
+            <input id="addCatTgtMonth" class="erp-input" style="max-width:110px;" value="2026-11">
+            <input id="addCatTgtAmt" type="number" class="inline-num-input" placeholder="Target BDT" required>
+            <input id="addCatTgtVol" type="number" step="0.1" class="inline-num-input" placeholder="Target MT" value="20">
+            <button type="submit" class="btn-action btn-primary">+ Add Category Target</button>
+          </form>
+          <div class="table-responsive">
+            <table class="enterprise-table">
+              <thead><tr><th>Product Category</th><th>Sub-Channel</th><th>Month</th><th>Target (BDT)</th><th>Actual (BDT)</th><th>Vol (MT)</th><th>Achievement</th></tr></thead>
+              <tbody id="catTargetMatrixBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Sub-panel 3: Channel-Wise Targets -->
+        <div id="tgtSubPanel-channel" style="display:none;">
+          <form id="addChTargetForm" data-perm="manage_targets" onsubmit="ERPModules.addChannelTarget(event)" class="erp-inline-form">
+            <select id="addChTgtChannel" class="header-select"></select>
+            <input id="addChTgtMonth" class="erp-input" style="max-width:110px;" value="2026-11">
+            <input id="addChTgtSales" type="number" class="inline-num-input" placeholder="Sales Target" required>
+            <input id="addChTgtColl" type="number" class="inline-num-input" placeholder="Coll Target" required>
+            <button type="submit" class="btn-action btn-primary">+ Add Channel Target</button>
+          </form>
+          <div class="table-responsive">
+            <table class="enterprise-table">
+              <thead><tr><th>Channel / Sub-Channel</th><th>Month</th><th>Sales Target</th><th>Actual Sales</th><th>Coll Target</th><th>Sales Ach %</th><th>Coll Ach %</th></tr></thead>
+              <tbody id="chTargetMatrixBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Sub-panel 4: Bulk Excel / CSV Upload -->
+        <div id="tgtSubPanel-bulk" style="display:none;">
+          <div class="erp-filter-bar" style="background:var(--bg-subtle); padding:0.75rem; border-radius:0.5rem; border:1px solid var(--border-card);">
+            <select id="bulkUploadType" class="header-select">
+              <option value="sr_targets">SR-Wise Targets</option>
+              <option value="category_targets">Product Category-Wise Targets</option>
+              <option value="channel_targets">Channel-Wise Targets</option>
+              <option value="customers">New Customers Master</option>
+            </select>
+            <button type="button" class="btn-action" onclick="ERPModules.downloadBulkTemplate()">📥 Download Sample .xlsx Template</button>
+            <input type="file" accept=".xlsx,.xls,.csv" onchange="ERPModules.handleBulkFileSelect(this)" style="font-size:0.78rem;">
+            <button type="button" id="bulkCommitBtn" class="btn-action btn-primary" style="display:none;" onclick="ERPModules.commitBulkUpload()">✅ Commit Uploaded Rows</button>
+          </div>
+          <div id="bulkPreviewBox" style="margin-top:0.75rem;">
+            <p style="font-size:0.8rem; color:var(--text-muted);">Select a template type, download the sample Excel file, fill your rows, and upload here to preview &amp; commit.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- =========================================================================
+         TAB 10: CUSTOMERS MASTER (Add New Customer + Multi-Channel View)
+         ========================================================================= -->
+    <div id="view-customers" class="tab-view-content" style="display:none;">
+      <div class="analytics-card">
+        <div class="analytics-card-header">
+          <div>
+            <h2 class="analytics-card-title">👤 Customers Master (Multi-Channel Party Master)</h2>
+            <p class="analytics-card-subtitle">Add new customers with channel &amp; SR/Incharge ownership (Admin &amp; Super Admin)</p>
+          </div>
+        </div>
+
+        <form id="addCustomerForm" data-perm="add_customer" onsubmit="ERPModules.addNewCustomer(event)" class="erp-inline-form">
+          <input id="newCustErp" class="erp-input" style="max-width:110px;" placeholder="ERP Code">
+          <input id="newCustName" class="erp-input" placeholder="Customer / Outlet Name" required>
+          <select id="newCustSc" class="header-select"></select>
+          <select id="newCustChannel" class="header-select">
+            <option value="GT_FROZEN">GT Frozen</option>
+            <option value="GT_TEA">GT Tea</option>
+            <option value="KA">Key Accounts</option>
+            <option value="MT_FROZEN">MT Frozen</option>
+            <option value="MT_DAIRY">MT Dairy</option>
+            <option value="MT_DRY_FOOD">MT Dry Food</option>
+            <option value="MT_EGG">MT Egg</option>
+            <option value="MT_PROCESS_CHICKEN">MT Process Chicken</option>
+          </select>
+          <input id="newCustSr" class="erp-input" style="max-width:140px;" placeholder="SR Name (blank=Incharge)">
+          <input id="newCustInc" class="erp-input" style="max-width:130px;" placeholder="Incharge Name">
+          <input id="newCustRegion" class="erp-input" style="max-width:120px;" placeholder="Region">
+          <button type="submit" class="btn-action btn-primary">+ Add Customer</button>
+        </form>
+
+        <div class="erp-filter-bar">
+          <input class="erp-input" placeholder="Search customer, ERP code, region..." oninput="ERPModules.state.customerSearch=this.value; ERPModules.renderCustomersMasterTab();">
+          <select class="header-select" onchange="ERPModules.state.customerChannel=this.value; ERPModules.renderCustomersMasterTab();">
+            <option value="ALL">All Permitted Channels</option>
+            <option value="GT_FROZEN">GT Frozen</option>
+            <option value="GT_TEA">GT Tea</option>
+            <option value="KA">Key Accounts</option>
+            <option value="MT">Modern Trade</option>
+          </select>
+        </div>
+        <div class="table-responsive" style="max-height:500px; overflow-y:auto;">
+          <table class="enterprise-table">
+            <thead><tr><th>ERP Code</th><th>Customer Name</th><th>Center &amp; Region</th><th>Channel &amp; Responsible</th><th>Date</th></tr></thead>
+            <tbody id="customersMasterTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- =========================================================================
+         TAB 11: EMPLOYEES MASTER (SR, Incharge, ASM/TSM, RSM, Manager)
+         ========================================================================= -->
+    <div id="view-employees" class="tab-view-content" style="display:none;">
+      <div class="analytics-card">
+        <div class="analytics-card-header">
+          <div>
+            <h2 class="analytics-card-title">🧑‍💼 Employees Directory (SR, Incharge, ASM/TSM, RSM, Manager)</h2>
+            <p class="analytics-card-subtitle">Manage field sales force hierarchy (Admin &amp; Super Admin can add employees)</p>
+          </div>
+          <select class="header-select" onchange="ERPModules.state.employeeRoleFilter=this.value; ERPModules.renderEmployeesTab();">
+            <option value="ALL">All Designations</option>
+            <option value="SR">SR</option>
+            <option value="Incharge">Incharge</option>
+            <option value="ASM/TSM">ASM/TSM</option>
+            <option value="RSM">RSM</option>
+            <option value="Manager">Manager</option>
+          </select>
+        </div>
+
+        <form id="addEmployeeForm" data-perm="add_employee" onsubmit="ERPModules.addNewEmployee(event)" class="erp-inline-form">
+          <input id="newEmpCode" class="erp-input" style="max-width:110px;" placeholder="PGID / Code">
+          <input id="newEmpName" class="erp-input" placeholder="Full Name" required>
+          <select id="newEmpDesig" class="header-select">
+            <option value="SR">SR</option>
+            <option value="Incharge">Incharge</option>
+            <option value="ASM/TSM">ASM/TSM</option>
+            <option value="RSM">RSM</option>
+            <option value="Manager">Manager</option>
+          </select>
+          <select id="newEmpChannel" class="header-select">
+            <option value="GT_FROZEN">GT Frozen</option>
+            <option value="GT_TEA">GT Tea</option>
+            <option value="KA">Key Accounts</option>
+            <option value="MT">Modern Trade</option>
+          </select>
+          <input id="newEmpRegion" class="erp-input" style="max-width:130px;" placeholder="Region">
+          <input id="newEmpPhone" class="erp-input" style="max-width:130px;" placeholder="Mobile No.">
+          <button type="submit" class="btn-action btn-primary">+ Add Employee</button>
+        </form>
+
+        <div class="table-responsive" style="max-height:500px; overflow-y:auto;">
+          <table class="enterprise-table">
+            <thead><tr><th>PGID / Code</th><th>Full Name</th><th>Designation</th><th>Channel</th><th>Region</th><th>Phone</th><th>Status</th></tr></thead>
+            <tbody id="employeesTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- =========================================================================
+         TAB 12: CHANNELS & SUB-CHANNELS MASTER (Super Admin Only Add)
+         ========================================================================= -->
+    <div id="view-chmaster" class="tab-view-content" style="display:none;">
+      <div class="analytics-card">
+        <div class="analytics-card-header">
+          <div>
+            <h2 class="analytics-card-title">🌐 Channels &amp; Sub-Channels Hierarchy</h2>
+            <p class="analytics-card-subtitle">4 Top-Level Channels + 5 MT Sub-Channels. Creating new channels is restricted to Super Admin.</p>
+          </div>
+        </div>
+
+        <form id="addChannelForm" data-perm="add_channel" onsubmit="ERPModules.addNewChannel(event)" class="erp-inline-form">
+          <input id="newChCode" class="erp-input" style="max-width:150px;" placeholder="Code (e.g. MT_BAKERY)" required>
+          <input id="newChName" class="erp-input" placeholder="Channel Display Name" required>
+          <select id="newChParent" class="header-select">
+            <option value="">Top-Level Channel</option>
+            <option value="MT">Sub-Channel of MT</option>
+          </select>
+          <input id="newChColor" type="color" value="#06B6D4" style="height:32px; width:44px; border:none; background:transparent; cursor:pointer;">
+          <button type="submit" class="btn-action btn-primary">+ Add Channel (Super Admin)</button>
+        </form>
+
+        <div class="table-responsive">
+          <table class="enterprise-table">
+            <thead><tr><th>Channel Code</th><th>Display Name</th><th>Hierarchy</th><th>Color</th><th>Categories</th></tr></thead>
+            <tbody id="channelsMasterTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- =========================================================================
+         TAB 13: SUPER ADMIN — USER ACCOUNTS & PASSWORDS
+         ========================================================================= -->
+    <div id="view-users" class="tab-view-content" style="display:none;">
+      <div class="analytics-card">
+        <div class="analytics-card-header">
+          <div>
+            <h2 class="analytics-card-title">🔑 Super Admin — User Accounts &amp; Passwords</h2>
+            <p class="analytics-card-subtitle">Manage Super Admin, Admin, and General User 1, 2, 3 credentials and permissions</p>
+          </div>
+        </div>
+
+        <form id="createUserForm" onsubmit="AuthManager.createUserAccount(event)" class="erp-inline-form" style="margin-bottom:0.85rem;">
+          <input id="newUsrId" class="erp-input" style="max-width:120px;" placeholder="User ID" required>
+          <input id="newUsrPw" class="erp-input" style="max-width:130px;" placeholder="Password (6+)" required>
+          <input id="newUsrName" class="erp-input" placeholder="Full Name" required>
+          <select id="newUsrRole" class="header-select">
+            <option value="general_user">General User (View Only)</option>
+            <option value="admin">Admin</option>
+            <option value="super_admin">Super Admin</option>
+          </select>
+          <div style="display:flex; gap:0.45rem; font-size:0.75rem; align-items:center;">
+            <label><input type="checkbox" name="newUsrCh" value="GT_TEA" checked> GT Tea</label>
+            <label><input type="checkbox" name="newUsrCh" value="GT_FROZEN" checked> GT Frozen</label>
+            <label><input type="checkbox" name="newUsrCh" value="KA" checked> KA</label>
+            <label><input type="checkbox" name="newUsrCh" value="MT" checked> MT</label>
+          </div>
+          <button type="submit" class="btn-action btn-primary">+ Create User</button>
+        </form>
+
+        <div class="table-responsive">
+          <table class="enterprise-table">
+            <thead><tr><th>User ID</th><th>Full Name</th><th>Role</th><th>Channel Access</th><th>Password</th><th>Status</th><th>Actions</th></tr></thead>
+            <tbody id="adminUsersTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- =========================================================================
+         TAB 14: SUPER ADMIN — DEMO DATA & SINGLE-DATE / DATE-RANGE DATA CLEAR
+         ========================================================================= -->
+    <div id="view-dataclear" class="tab-view-content" style="display:none;">
+      <div class="analytics-card" style="margin-bottom:0.85rem;">
+        <div class="analytics-card-header">
+          <div>
+            <h2 class="analytics-card-title">🧹 Super Admin — Demo Data &amp; Selective Date Clear Center</h2>
+            <p class="analytics-card-subtitle">Clear data for a specific Single Date, Date Range, Demo Data only, or restore the full Demo Dataset anytime</p>
+          </div>
+          <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+            <button class="btn-action btn-primary" onclick="AuthManager.reloadDemoData()">♻️ Load / Restore Full Demo Data</button>
+            <button class="btn-action" style="color:var(--color-amber); border-color:var(--color-amber);" onclick="AuthManager.clearDemoDataOnly()">🧹 Clear Demo Data Only</button>
+            <button class="btn-action" style="color:var(--color-rose); border-color:var(--color-rose);" onclick="AuthManager.clearAllOperationalData()">🗑️ Clear ALL Data</button>
+          </div>
+        </div>
+
+        <div id="dataAdminStatsGrid" class="kpi-mini-grid"></div>
+      </div>
+
+      <div class="analytics-card">
+        <div class="analytics-card-header">
+          <div>
+            <h2 class="analytics-card-title">📅 Clear Data by Single Date or Date Range</h2>
+            <p class="analytics-card-subtitle">Choose Single Date or From–To Date Range and select which modules to clear</p>
+          </div>
+        </div>
+
+        <div style="display:flex; flex-direction:column; gap:0.85rem;">
+          <div style="display:flex; flex-wrap:wrap; gap:0.75rem; align-items:flex-end;">
+            <div>
+              <label for="clearDateMode" style="display:block; font-size:0.75rem; font-weight:600; margin-bottom:0.25rem;">Selection Mode</label>
+              <select id="clearDateMode" class="erp-input" style="min-width:170px;" onchange="AuthManager.previewDateClear()">
+                <option value="single">Single Date</option>
+                <option value="range">Date Range (From → To)</option>
+              </select>
+            </div>
+
+            <div id="clearSingleDateWrap">
+              <label for="clearSingleDate" style="display:block; font-size:0.75rem; font-weight:600; margin-bottom:0.25rem;">Target Date</label>
+              <input id="clearSingleDate" type="date" class="erp-input" value="2026-11-01" onchange="AuthManager.previewDateClear()">
+            </div>
+
+            <div id="clearRangeDateWrap" style="display:none; grid-template-columns:1fr 1fr; gap:0.5rem;">
+              <div>
+                <label for="clearFromDate" style="display:block; font-size:0.75rem; font-weight:600; margin-bottom:0.25rem;">From Date</label>
+                <input id="clearFromDate" type="date" class="erp-input" value="2026-11-01" onchange="AuthManager.previewDateClear()">
+              </div>
+              <div>
+                <label for="clearToDate" style="display:block; font-size:0.75rem; font-weight:600; margin-bottom:0.25rem;">To Date</label>
+                <input id="clearToDate" type="date" class="erp-input" value="2026-11-14" onchange="AuthManager.previewDateClear()">
+              </div>
+            </div>
+          </div>
+
+          <div style="display:flex; flex-wrap:wrap; gap:0.85rem; font-size:0.8rem;">
+            <label><input type="checkbox" name="clearMod" value="sales_logs" checked onchange="AuthManager.previewDateClear()"> Sales &amp; Collection Logs</label>
+            <label><input type="checkbox" name="clearMod" value="targets" checked onchange="AuthManager.previewDateClear()"> Targets (SR / Category / Channel)</label>
+            <label><input type="checkbox" name="clearMod" value="customers" onchange="AuthManager.previewDateClear()"> Customers Added on Date</label>
+            <label><input type="checkbox" name="clearMod" value="suggestions" checked onchange="AuthManager.previewDateClear()"> ERP Suggestions</label>
+            <label><input type="checkbox" name="clearMod" value="audit" checked onchange="AuthManager.previewDateClear()"> Audit Logs</label>
+          </div>
+
+          <div id="dateClearPreviewText" style="padding:0.65rem 0.85rem; border-radius:0.5rem; background:var(--bg-subtle); border:1px solid var(--border-card); font-size:0.82rem;"></div>
+
+          <div>
+            <button class="btn-action" style="background:var(--color-rose); border-color:var(--color-rose); color:#fff; height:34px; padding:0 1rem;" onclick="AuthManager.executeDateClear()">
+              🗑️ Confirm &amp; Clear Selected Date Records
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div> <!-- End .dashboard-app -->
+
+  <!-- =========================================================================
+       SLIDE-OVER DRAWER MODAL (ACCESSIBLE & MOBILE RESPONSIVE)
+       ========================================================================= -->
+  <div class="drawer-overlay" id="drawerOverlay" onclick="DashboardApp.closeDrawer()"></div>
+  <aside class="slide-over-drawer" id="slideOverDrawer" aria-hidden="true" role="dialog" aria-modal="true">
+    <div class="drawer-header">
+      <div class="drawer-title-group">
+        <span class="drawer-breadcrumb" id="drawerBreadcrumb">Overview > Drill-down</span>
+        <h2 id="drawerTitle">Details</h2>
+      </div>
+      <button class="drawer-close-btn" id="drawerCloseBtn" onclick="DashboardApp.closeDrawer()" title="Close drawer (Esc)" aria-label="Close drawer">✕</button>
+    </div>
+    <div class="drawer-body" id="drawerBody">
+      <!-- Dynamic Drawer Content populated by JS -->
+    </div>
+  </aside>
+
+  <!-- =========================================================================
+       DATA HEALTH AUDIT MODAL (Section 1 Feature)
+       ========================================================================= -->
+  <div class="modal-overlay" id="dataHealthModal" onclick="DashboardApp.closeDataHealthModal(event)">
+    <div class="modal-content" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3 style="font-size:1.125rem; font-weight:700; display:flex; align-items:center; gap:0.5rem;">
+          <span>🛡️</span> Data Integrity & Reconciliation Audit
+        </h3>
+        <button class="drawer-close-btn" onclick="DashboardApp.closeDataHealthModal()" title="Close modal" aria-label="Close audit modal">✕</button>
+      </div>
+      <div class="modal-body" id="dataHealthModalBody">
+        <!-- Audit Report Details populated by JS -->
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       ASSIGN SR MODAL (Single & Bulk Incharge Gap Assignment)
+       ========================================================================= -->
+  <div class="modal-overlay" id="assignSrModal" onclick="ERPModules.closeAssignModal(event)">
+    <div class="modal-content" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3 style="font-size:1.05rem; font-weight:700;">👤 Assign Sales Representative (SR)</h3>
+        <button class="drawer-close-btn" onclick="ERPModules.closeAssignModal()" aria-label="Close assign SR modal">✕</button>
+      </div>
+      <div class="modal-body" style="display:flex; flex-direction:column; gap:0.85rem;">
+        <div id="assignSrModalSummary" style="font-size:0.8rem; background:var(--bg-subtle); padding:0.75rem; border-radius:0.5rem; border:1px solid var(--border-card);"></div>
+        <div>
+          <label for="assignSrSelect" style="display:block; font-size:0.78rem; font-weight:600; margin-bottom:0.35rem;">Select Channel-Filtered SR</label>
+          <select id="assignSrSelect" class="erp-input" style="width:100%;"></select>
+        </div>
+        <div>
+          <label for="assignSrReason" style="display:block; font-size:0.78rem; font-weight:600; margin-bottom:0.35rem;">Assignment Reason (Logged to Audit Trail)</label>
+          <input id="assignSrReason" type="text" class="erp-input" style="width:100%;" placeholder="e.g., Dedicated SR assigned to close GT Frozen gap">
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:0.5rem; margin-top:0.25rem;">
+          <button class="btn-action" onclick="ERPModules.closeAssignModal()">Cancel</button>
+          <button class="btn-action btn-primary" onclick="ERPModules.confirmAssignSR()">Confirm Assignment</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       SALES CENTER CRUD MODAL
+       ========================================================================= -->
+  <div class="modal-overlay" id="salesCenterModal" onclick="ERPModules.closeSalesCenterModal(event)">
+    <div class="modal-content" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3 id="scModalTitle" style="font-size:1.05rem; font-weight:700;">Add Sales Center</h3>
+        <button class="drawer-close-btn" onclick="ERPModules.closeSalesCenterModal()" aria-label="Close sales center modal">✕</button>
+      </div>
+      <div class="modal-body" style="display:flex; flex-direction:column; gap:0.75rem;">
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.6rem;">
+          <div>
+            <label for="scCodeInput" style="display:block; font-size:0.75rem; font-weight:600; margin-bottom:0.25rem;">Center Code</label>
+            <input id="scCodeInput" type="text" class="erp-input" style="width:100%;" placeholder="SC-DHK-W">
+          </div>
+          <div>
+            <label for="scRegionInput" style="display:block; font-size:0.75rem; font-weight:600; margin-bottom:0.25rem;">Region</label>
+            <input id="scRegionInput" type="text" class="erp-input" style="width:100%;" placeholder="Dhaka West">
+          </div>
+        </div>
+        <div>
+          <label for="scNameInput" style="display:block; font-size:0.75rem; font-weight:600; margin-bottom:0.25rem;">Sales Center Name</label>
+          <input id="scNameInput" type="text" class="erp-input" style="width:100%;" placeholder="Savar Cold-Chain Depot">
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.6rem;">
+          <div>
+            <label for="scChannelInput" style="display:block; font-size:0.75rem; font-weight:600; margin-bottom:0.25rem;">Top-Level Channel</label>
+            <select id="scChannelInput" class="erp-input" style="width:100%;">
+              <option value="GT_FROZEN">GT Frozen</option>
+              <option value="GT_TEA">GT Tea</option>
+              <option value="KA">Key Accounts</option>
+              <option value="MT">Modern Trade</option>
+            </select>
+          </div>
+          <div>
+            <label for="scManagerInput" style="display:block; font-size:0.75rem; font-weight:600; margin-bottom:0.25rem;">Manager</label>
+            <input id="scManagerInput" type="text" class="erp-input" style="width:100%;" placeholder="Territory Manager Name">
+          </div>
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:0.5rem; margin-top:0.25rem;">
+          <button class="btn-action" onclick="ERPModules.closeSalesCenterModal()">Cancel</button>
+          <button class="btn-action btn-primary" onclick="ERPModules.saveSalesCenter()">Save Center</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification Container -->
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <!-- Offline Local Scripts -->
+  <script src="assets/chart.min.js"></script>
+  <script src="assets/xlsx.full.min.js"></script>
+  <script src="js/fmcgMath.js"></script>
+  <script src="js/mockData.js"></script>
+  <script src="js/erpSchemaData.js"></script>
+  <script src="js/poloxyLiveData.js"></script>
+  <script src="js/authAndAdmin.js"></script>
+  <script src="js/erpModules.js"></script>
+  <script src="js/poloxySyncUI.js"></script>
+  <script src="js/exportUtils.js"></script>
+  <script src="js/app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./service-worker.js').catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>

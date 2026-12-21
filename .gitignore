@@ -1,0 +1,23 @@
+# Secrets & Environment
+.env
+.env.*
+!.env.example
+
+# Python Cache & Portable Runtime
+__pycache__/
+*.pyc
+runtime/
+
+# Heavy Local Archives & Backups (Keep Vercel deploy fast & clean)
+*.rar
+*.zip
+*.docx
+Consumer_Food_Customer List.xlsx
+Consumer_Food_Customer List_Updated.xlsx
+data/Delivery Note Report*.xlsx
+screenshots/
+verify_dashboard.py
+
+# OS Files
+.DS_Store
+Thumbs.db

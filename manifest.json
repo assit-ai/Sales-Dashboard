@@ -1,0 +1,27 @@
+{
+  "name": "Paragon Agro Sales & Operations Dashboard",
+  "short_name": "Paragon Sales",
+  "description": "Executive FMCG Sales, Collection, GT Frozen Incharge Gap Management & ERP Operations Portal",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#090D16",
+  "theme_color": "#0B1D3A",
+  "icons": [
+    {
+      "src": "assets/icon-192.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Incharge Gaps",
+      "url": "./index.html#incharge"
+    },
+    {
+      "name": "Suggestions Review",
+      "url": "./index.html#suggestions"
+    }
+  ]
+}
