@@ -76,16 +76,16 @@
           <span class="badge badge-blue" id="dayPassChip" title="Auto-synced Bangladesh Working Days">
             Day --/--
           </span>
-          <span class="badge badge-emerald" id="poloxySyncStatusChip" title="Poloxy ERP Auto-Sync Status" style="font-size:0.68rem;">
-            ERP Sync: Ready
-          </span>
+          <button type="button" class="badge badge-emerald" id="poloxySyncStatusChip" onclick="PoloxySyncUI.openSyncModal()" title="Click to view Poloxy ERP Sync Range, Default/Custom Date Sync & History" style="font-size:0.68rem; cursor:pointer; border:none;">
+            🟢 Synced: Ready
+          </button>
         </div>
       </div>
 
       <div class="header-controls">
         <!-- Poloxy ERP Live Sync & 30m/60m Auto-Sync Control (Admin & Super Admin) -->
-        <div class="control-group" data-perm="sync_erp" title="Auto-sync Poloxy ERP Delivery Notes every 30 or 60 minutes">
-          <button class="segmented-btn" id="poloxySyncNowBtn" onclick="PoloxySyncUI.triggerSyncNow()" style="color:var(--color-emerald); font-weight:700;">
+        <div class="control-group" data-perm="sync_erp" title="Open Poloxy ERP Sync Controls (Default MTD + Custom Date Range + History)">
+          <button class="segmented-btn" id="poloxySyncNowBtn" onclick="PoloxySyncUI.openSyncModal()" style="color:var(--color-emerald); font-weight:700;">
             🔄 Sync ERP
           </button>
           <select id="poloxyIntervalSelect" class="header-select" onchange="PoloxySyncUI.onIntervalChange(this.value)" aria-label="Poloxy auto sync interval">
@@ -267,6 +267,44 @@
         </div>
       </div>
 
+      <!-- 1-Click Prominent Set Targets Shortcut (Admin & Super Admin) -->
+      <button class="nav-dd-trigger nav-shortcut-targets" data-perm="manage_targets" onclick="DashboardApp.quickAddAction('target')" title="Set SR-wise, Product Category-wise, or Channel-wise Targets">
+        🎯 Set Targets
+      </button>
+
+      <!-- 1-Click Prominent Quick Add Dropdown (Hidden for General Users) -->
+      <div class="nav-dd-group" id="navGroupQuickAdd" data-perm="view_master_data">
+        <button class="nav-dd-trigger nav-shortcut-add" onclick="DashboardApp.toggleNavDropdown('navGroupQuickAdd', event)" aria-haspopup="true" title="Quickly add Customer, SR/Incharge/Manager, Sales Center, Product, Target, Channel, or Category">
+          ➕ Quick Add <span class="dd-caret">▾</span>
+        </button>
+        <div class="nav-dd-menu">
+          <button class="nav-dd-item" data-perm="add_customer" onclick="DashboardApp.quickAddAction('customer')">
+            <span>👤 + Add Customer</span>
+          </button>
+          <button class="nav-dd-item" data-perm="add_employee" onclick="DashboardApp.quickAddAction('employee')">
+            <span>🧑‍💼 + Add SR / Incharge / Manager</span>
+          </button>
+          <button class="nav-dd-item" data-perm="add_sales_center" onclick="DashboardApp.quickAddAction('sales_center')">
+            <span>🏢 + Add Sales Center</span>
+          </button>
+          <button class="nav-dd-item" data-perm="add_product" onclick="DashboardApp.quickAddAction('product')">
+            <span>📦 + Add Product / SKU</span>
+          </button>
+          <button class="nav-dd-item" data-perm="manage_targets" onclick="DashboardApp.quickAddAction('target')">
+            <span>🎯 + Set SR / Category / Channel Target</span>
+          </button>
+          <button class="nav-dd-item" data-perm="bulk_upload" onclick="DashboardApp.quickAddAction('bulk_target')">
+            <span>📤 + Bulk Upload Targets (.xlsx)</span>
+          </button>
+          <button class="nav-dd-item" data-perm="add_channel" onclick="DashboardApp.quickAddAction('channel')">
+            <span>🌐 + Add Channel (Super Admin)</span>
+          </button>
+          <button class="nav-dd-item" data-perm="add_category" onclick="DashboardApp.quickAddAction('category')">
+            <span>📂 + Add Product Category (Super Admin)</span>
+          </button>
+        </div>
+      </div>
+
       <span class="nav-active-pill" id="activeViewIndicator">Viewing: Executive Overview</span>
     </nav>
 
@@ -274,6 +312,11 @@
          TAB 1: EXECUTIVE OVERVIEW
          ========================================================================= -->
     <div id="view-overview" class="tab-view-content">
+
+      <!-- Explicit Period Comparison (Present vs Last Month Dates + Growth %) & Live Poloxy Sync Status Strip -->
+      <div id="comparisonSyncStrip" class="comparison-sync-strip">
+        <!-- Populated by DashboardApp.renderComparisonAndSyncStrip() -->
+      </div>
       
       <!-- Bento KPI Grid: Row 1 (Sales) & Row 2 (Collections) -->
       <div class="bento-kpi-grid" id="executiveKpiGrid">
@@ -355,7 +398,7 @@
                   <th>MTD Target</th>
                   <th>Actual Sales</th>
                   <th>Ach %</th>
-                  <th>Growth vs LM</th>
+                  <th id="quickCatGrowthTh">Growth vs LM</th>
                 </tr>
               </thead>
               <tbody id="quickCategoriesBody"></tbody>
@@ -419,7 +462,7 @@
                 <th>MTD Target</th>
                 <th>Actual MTD Sales</th>
                 <th>Sales Ach %</th>
-                <th>Growth vs LM</th>
+                <th id="fullCatGrowthTh">Growth vs LM</th>
 
                 <th>Monthly Target Vol</th>
                 <th>MTD Target Vol</th>
@@ -1265,6 +1308,119 @@
         <div style="display:flex; justify-content:flex-end; gap:0.5rem; margin-top:0.25rem;">
           <button class="btn-action" onclick="ERPModules.closeSalesCenterModal()">Cancel</button>
           <button class="btn-action btn-primary" onclick="ERPModules.saveSalesCenter()">Save Center</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       POLOXY ERP SYNC CONTROL MODAL (Default MTD + Custom Date Range + History)
+       ========================================================================= -->
+  <div class="modal-overlay" id="poloxySyncModal" onclick="PoloxySyncUI.closeSyncModal(event)">
+    <div class="modal-content" style="max-width:780px; width:95%;" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3 style="font-size:1.08rem; font-weight:700; display:flex; align-items:center; gap:0.45rem;">
+          <span>🔄</span> Poloxy ERP Data Sync Control Center
+        </h3>
+        <button class="drawer-close-btn" onclick="PoloxySyncUI.closeSyncModal()" aria-label="Close sync modal">✕</button>
+      </div>
+      <div class="modal-body" style="display:flex; flex-direction:column; gap:0.9rem;">
+        <!-- Live Telemetry Grid -->
+        <div id="syncModalTelemetry" class="kpi-mini-grid"></div>
+
+        <!-- Error Banner (shown only on error) -->
+        <div id="syncModalErrorBox" style="display:none; background:rgba(244,63,94,0.12); border:1px solid rgba(244,63,94,0.45); color:var(--color-rose); border-radius:0.5rem; padding:0.65rem 0.85rem; font-size:0.78rem;"></div>
+
+        <!-- Mode Selector Tabs -->
+        <div style="display:flex; gap:0.45rem; flex-wrap:wrap; border-bottom:1px solid var(--border-card); padding-bottom:0.55rem;">
+          <button type="button" class="segmented-btn active" id="syncModeBtn-default" onclick="PoloxySyncUI.switchSyncMode('default')">
+            ⚡ Default Sync (Current Month MTD)
+          </button>
+          <button type="button" class="segmented-btn" id="syncModeBtn-custom" onclick="PoloxySyncUI.switchSyncMode('custom')">
+            📅 Custom Date Range Sync
+          </button>
+          <button type="button" class="segmented-btn" id="syncModeBtn-excel" onclick="PoloxySyncUI.switchSyncMode('excel')">
+            📤 Delivery Note Excel Verify
+          </button>
+        </div>
+
+        <!-- Panel 1: Default Sync (Current Month MTD + Auto-Sync Schedule) -->
+        <div id="syncModePanel-default" class="sync-mode-card">
+          <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:0.75rem;">
+            <div>
+              <div style="font-size:0.84rem; font-weight:700;">Default Auto-Sync Window (Month-To-Date)</div>
+              <div style="font-size:0.76rem; color:var(--text-muted); margin-top:2px;">
+                Automatically fetches Poloxy Delivery Notes from <strong id="defaultSyncRangeLabel" style="color:var(--color-cyan);">01/MM/YYYY → Today</strong> and verifies new Customers, Sales Centers &amp; Products.
+              </div>
+            </div>
+            <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+              <label style="font-size:0.75rem; font-weight:600; color:var(--text-muted);">Auto-Sync:
+                <select id="modalSyncIntervalSelect" class="header-select" onchange="PoloxySyncUI.onIntervalChange(this.value)">
+                  <option value="30">Every 30 Minutes</option>
+                  <option value="60">Every 60 Minutes</option>
+                  <option value="0">Manual Only (Off)</option>
+                </select>
+              </label>
+              <button type="button" class="btn-action btn-primary" onclick="PoloxySyncUI.runDefaultSync()">
+                🔄 Run Default MTD Sync Now
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Panel 2: Custom Date Range Sync -->
+        <div id="syncModePanel-custom" class="sync-mode-card" style="display:none;">
+          <div style="font-size:0.84rem; font-weight:700; margin-bottom:0.45rem;">Custom Date Range Poloxy ERP Sync</div>
+          <div class="sync-preset-row">
+            <span style="font-size:0.72rem; color:var(--text-muted); font-weight:600;">Quick Presets:</span>
+            <button type="button" class="btn-action" style="height:24px; font-size:0.7rem;" onclick="PoloxySyncUI.applyDatePreset('today')">Today</button>
+            <button type="button" class="btn-action" style="height:24px; font-size:0.7rem;" onclick="PoloxySyncUI.applyDatePreset('last7')">Last 7 Days</button>
+            <button type="button" class="btn-action" style="height:24px; font-size:0.7rem;" onclick="PoloxySyncUI.applyDatePreset('mtd')">This Month (MTD)</button>
+            <button type="button" class="btn-action" style="height:24px; font-size:0.7rem;" onclick="PoloxySyncUI.applyDatePreset('lmtd')">Last Month Same Period (LMTD)</button>
+            <button type="button" class="btn-action" style="height:24px; font-size:0.7rem;" onclick="PoloxySyncUI.applyDatePreset('last_month')">Last Full Month</button>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; align-items:flex-end; gap:0.75rem; margin-top:0.6rem;">
+            <div>
+              <label for="syncCustomFromDate" style="display:block; font-size:0.74rem; font-weight:600; margin-bottom:0.2rem;">From Date</label>
+              <input id="syncCustomFromDate" type="date" class="erp-input">
+            </div>
+            <div>
+              <label for="syncCustomToDate" style="display:block; font-size:0.74rem; font-weight:600; margin-bottom:0.2rem;">To Date</label>
+              <input id="syncCustomToDate" type="date" class="erp-input">
+            </div>
+            <button type="button" class="btn-action btn-primary" style="height:34px;" onclick="PoloxySyncUI.runCustomRangeSync()">
+              🔄 Sync Custom Date Range
+            </button>
+          </div>
+        </div>
+
+        <!-- Panel 3: Delivery Note Excel Verify (Works on Vercel & Offline) -->
+        <div id="syncModePanel-excel" class="sync-mode-card" style="display:none;">
+          <div style="font-size:0.84rem; font-weight:700; margin-bottom:0.35rem;">Verify &amp; Sync Directly from Poloxy Delivery Note Excel (.xlsx)</div>
+          <p style="font-size:0.75rem; color:var(--text-muted); margin:0 0 0.6rem 0;">
+            Export <strong>Delivery Note Report.xlsx</strong> for any date range from Poloxy and upload here. Works 100% in browser (even on Vercel cloud), detects exact From–To date range, and auto-adds new Customers, Sales Centers &amp; Products.
+          </p>
+          <input type="file" accept=".xlsx,.xls,.csv" onchange="PoloxySyncUI.handleOfflineDeliveryNoteExcel(this)" style="font-size:0.78rem;">
+        </div>
+
+        <!-- Sync History Log -->
+        <div>
+          <div style="font-size:0.82rem; font-weight:700; margin-bottom:0.4rem;">📜 Recent Sync History (Date Range &amp; Verification Log)</div>
+          <div class="table-responsive" style="max-height:210px; overflow-y:auto;">
+            <table class="enterprise-table">
+              <thead>
+                <tr>
+                  <th>Sync Time</th>
+                  <th>Mode</th>
+                  <th>Synced Date Range</th>
+                  <th>Status</th>
+                  <th style="text-align:right;">Lines</th>
+                  <th>New Entities</th>
+                </tr>
+              </thead>
+              <tbody id="syncHistoryTableBody"></tbody>
+            </table>
+          </div>
         </div>
       </div>
     </div>

@@ -1238,3 +1238,183 @@ html[data-theme="dark"] .nav-tab-item.active {
 .notif-item:hover {
   border-color: var(--color-indigo);
 }
+
+/* ============================================================================
+   EXECUTIVE COMPARISON WINDOW & POLOXY LIVE SYNC STATUS STRIP
+   ============================================================================ */
+.comparison-sync-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 0.65rem;
+  margin-bottom: 0.75rem;
+}
+
+.cs-strip-block {
+  background: var(--bg-card);
+  border: 1px solid var(--border-card);
+  border-radius: 0.65rem;
+  padding: 0.65rem 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.42rem;
+  box-shadow: var(--shadow-sm);
+}
+
+.cs-compare-block {
+  border-left: 3px solid var(--color-indigo);
+}
+
+.cs-sync-block {
+  border-left: 3px solid var(--color-emerald);
+}
+
+.cs-strip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.cs-strip-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-main);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.cs-date-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.38rem;
+}
+
+.cs-pill {
+  font-size: 0.72rem;
+  color: var(--text-main);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-card);
+  padding: 0.18rem 0.5rem;
+  border-radius: 0.38rem;
+}
+
+.cs-pill-present {
+  border-color: rgba(16, 185, 129, 0.35);
+}
+
+.cs-pill-compare {
+  border-color: rgba(99, 102, 241, 0.35);
+}
+
+.cs-pill-sync {
+  border-color: rgba(6, 182, 212, 0.4);
+  color: var(--color-cyan);
+}
+
+.cs-vs-sep {
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+
+.cs-custom-dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  align-items: center;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.cs-growth-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: center;
+}
+
+.growth-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.18rem 0.5rem;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.growth-pill.growth-up {
+  background: rgba(16, 185, 129, 0.14);
+  color: var(--color-emerald);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+
+.growth-pill.growth-down {
+  background: rgba(244, 63, 94, 0.14);
+  color: var(--color-rose);
+  border: 1px solid rgba(244, 63, 94, 0.35);
+}
+
+.sync-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.sync-dot-ok {
+  background: var(--color-emerald);
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22);
+}
+
+.sync-dot-busy {
+  background: var(--color-amber);
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.25);
+}
+
+.sync-dot-err {
+  background: var(--color-rose);
+  box-shadow: 0 0 0 3px rgba(244, 63, 94, 0.25);
+}
+
+.sync-dot-warn {
+  background: var(--text-muted);
+}
+
+/* Quick Add & Set Targets Nav Shortcuts */
+.nav-shortcut-targets {
+  background: rgba(99, 102, 241, 0.14);
+  border-color: rgba(99, 102, 241, 0.45);
+  color: var(--color-indigo);
+}
+
+.nav-shortcut-add {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.45);
+  color: var(--color-emerald);
+}
+
+.quick-focus-highlight {
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.45) !important;
+  border-color: var(--color-emerald) !important;
+  transition: box-shadow 0.25s ease;
+}
+
+.sync-mode-card {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-card);
+  border-radius: 0.55rem;
+  padding: 0.75rem 0.85rem;
+}
+
+.sync-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}

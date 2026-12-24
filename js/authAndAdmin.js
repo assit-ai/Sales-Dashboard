@@ -311,6 +311,9 @@ const AuthManager = {
 
     this.renderUsersAdminTab();
     this.renderDataAdminTab();
+    if (typeof DashboardApp !== 'undefined' && DashboardApp.renderComparisonAndSyncStrip) {
+      DashboardApp.renderComparisonAndSyncStrip();
+    }
   },
 
   renderLoginCredentialsList() {

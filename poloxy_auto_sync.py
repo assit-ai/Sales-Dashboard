@@ -139,6 +139,20 @@ def load_known_master_sets():
     return known_customers, known_centers, known_products, prev_state
 
 
+def normalize_poloxy_date(val):
+    """Accepts YYYY-MM-DD or DD/MM/YYYY and returns (DD/MM/YYYY, YYYY-MM-DD)."""
+    if not val:
+        return None, None
+    txt = str(val).strip()
+    for fmt in ('%Y-%m-%d', '%d/%m/%Y', '%d-%m-%Y'):
+        try:
+            dt = datetime.strptime(txt[:10], fmt)
+            return dt.strftime('%d/%m/%Y'), dt.strftime('%Y-%m-%d')
+        except Exception:
+            continue
+    return txt, txt
+
+
 def fetch_poloxy_delivery_notes(start_date=None, end_date=None):
     load_env_files()
     base_url = os.environ.get('POLOXY_URL', 'http://erp.paragon.com.bd').rstrip('/')
@@ -147,12 +161,21 @@ def fetch_poloxy_delivery_notes(start_date=None, end_date=None):
 
     if not username or not password:
         raise RuntimeError(
-            'POLOXY_USER and POLOXY_PASS are not set. Add them to Sales Dashboard/.env (copy from .env.example).'
+            'POLOXY_USER and POLOXY_PASS are not set. Add them in Vercel Environment Variables or local .env.'
         )
 
     now = datetime.now()
-    start_date = start_date or f"01/{now.strftime('%m/%Y')}"
-    end_date = end_date or now.strftime('%d/%m/%Y')
+    if start_date:
+        start_dmy, start_iso = normalize_poloxy_date(start_date)
+    else:
+        start_dmy, start_iso = f"01/{now.strftime('%m/%Y')}", now.strftime('%Y-%m-01')
+
+    if end_date:
+        end_dmy, end_iso = normalize_poloxy_date(end_date)
+    else:
+        end_dmy, end_iso = now.strftime('%d/%m/%Y'), now.strftime('%Y-%m-%d')
+
+    start_date, end_date = start_dmy, end_dmy
 
     cj = http.cookiejar.CookieJar()
     opener = urllib.request.build_opener(
@@ -307,10 +330,16 @@ def load_rows_from_excel(excel_path):
         })
     wb.close()
     now = datetime.now()
-    return rows, f"01/{now.strftime('%m/%Y')}", now.strftime('%d/%m/%Y'), f'Delivery Note Excel ({os.path.basename(excel_path)})'
+    dates = sorted([clean(r.get('entryDate'))[:10] for r in rows if clean(r.get('entryDate'))])
+    if dates:
+        s_dmy, _ = normalize_poloxy_date(dates[0])
+        e_dmy, _ = normalize_poloxy_date(dates[-1])
+    else:
+        s_dmy, e_dmy = f"01/{now.strftime('%m/%Y')}", now.strftime('%d/%m/%Y')
+    return rows, s_dmy, e_dmy, f'Delivery Note Excel ({os.path.basename(excel_path)})'
 
 
-def verify_and_process_delivery_notes(rows, start_date, end_date, source_label):
+def verify_and_process_delivery_notes(rows, start_date, end_date, source_label, sync_mode='default', duration_sec=0.0):
     known_customers, known_centers, known_products, prev_state = load_known_master_sets()
 
     new_customers = []
@@ -462,17 +491,44 @@ def verify_and_process_delivery_notes(rows, start_date, end_date, source_label):
         'isRead': False,
     })
 
-    # Merge with prior discovered items & keep last 50 notifications
+    # Merge with prior discovered items, notifications, and sync history
     merged_customers = (new_customers + prev_state.get('discoveredCustomers', []))[:200]
     merged_centers = (new_centers + prev_state.get('discoveredSalesCenters', []))[:50]
     merged_products = (new_products + prev_state.get('discoveredProducts', []))[:200]
     merged_notifs = (new_notifications + prev_state.get('notifications', []))[:50]
 
+    start_dmy, start_iso = normalize_poloxy_date(start_date)
+    end_dmy, end_iso = normalize_poloxy_date(end_date)
+
+    history_entry = {
+        'timestamp': sync_ts,
+        'mode': sync_mode,
+        'start': start_dmy,
+        'end': end_dmy,
+        'status': 'success',
+        'transactions': len(rows),
+        'totalSalesBDT': round(total_sales_bdt, 2),
+        'newCustomers': len(new_customers),
+        'newCenters': len(new_centers),
+        'newProducts': len(new_products),
+        'durationSec': round(duration_sec, 1),
+        'source': source_label,
+    }
+    sync_history = ([history_entry] + prev_state.get('syncHistory', []))[:15]
+
     state_payload = {
         'ok': True,
+        'syncStatus': 'success',
+        'syncMode': sync_mode,
         'lastSyncAt': sync_ts,
+        'durationSec': round(duration_sec, 1),
         'source': source_label,
-        'dateRange': {'start': start_date, 'end': end_date},
+        'dateRange': {
+            'start': start_dmy,
+            'end': end_dmy,
+            'startIso': start_iso,
+            'endIso': end_iso,
+        },
         'metrics': {
             'transactionCount': len(rows),
             'totalSalesBDT': round(total_sales_bdt, 2),
@@ -487,6 +543,7 @@ def verify_and_process_delivery_notes(rows, start_date, end_date, source_label):
         'discoveredSalesCenters': merged_centers,
         'discoveredProducts': merged_products,
         'notifications': merged_notifs,
+        'syncHistory': sync_history,
     }
 
     os.makedirs(DATA_DIR, exist_ok=True)
@@ -506,14 +563,19 @@ def verify_and_process_delivery_notes(rows, start_date, end_date, source_label):
     return state_payload
 
 
-def run_sync(start_date=None, end_date=None, from_excel=None):
+def run_sync(start_date=None, end_date=None, from_excel=None, sync_mode='default'):
+    t0 = time.time()
     if from_excel:
         rows, s_dt, e_dt, src = load_rows_from_excel(from_excel)
+        mode_used = 'excel'
     else:
         rows, s_dt, e_dt, src = fetch_poloxy_delivery_notes(start_date, end_date)
-    result = verify_and_process_delivery_notes(rows, s_dt, e_dt, src)
+        mode_used = sync_mode or ('custom' if (start_date or end_date) else 'default')
+    elapsed = time.time() - t0
+    result = verify_and_process_delivery_notes(rows, s_dt, e_dt, src, sync_mode=mode_used, duration_sec=elapsed)
     print(
-        f"[{result['lastSyncAt']}] Sync OK ({src}): {result['metrics']['transactionCount']:,} lines | "
+        f"[{result['lastSyncAt']}] Sync OK ({src} | {s_dt} to {e_dt} | {elapsed:.1f}s): "
+        f"{result['metrics']['transactionCount']:,} lines | "
         f"+{result['metrics']['newCustomersThisSync']} customers, "
         f"+{result['metrics']['newSalesCentersThisSync']} sales centers, "
         f"+{result['metrics']['newProductsThisSync']} products"

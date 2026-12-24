@@ -1,4 +1,4 @@
-const CACHE_NAME = 'paragon-sales-dashboard-v4';
+const CACHE_NAME = 'paragon-sales-dashboard-v5';
 const PRECACHE_ASSETS = [
   './',
   './index.html',

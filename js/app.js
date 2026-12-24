@@ -16,10 +16,191 @@ const DashboardApp = {
     todayDateKey: '',
     isManualDayOverride: false,
     showDemoControls: false,
+    comparisonMode: 'lmtd_same_period', // 'lmtd_same_period' | 'prev_full_month' | 'custom'
+    compareFrom: '',
+    compareTo: '',
     spSearch: '',
     spChannel: 'all',
     activeDrawerData: null,
     previousFocusElement: null
+  },
+
+  /**
+   * Format YYYY-MM-DD to human readable DD Mon YYYY
+   */
+  formatIsoToDisplay(isoStr) {
+    if (!isoStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoStr)) return isoStr || '-';
+    const [y, m, d] = isoStr.split('-').map(Number);
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return `${String(d).padStart(2, '0')} ${months[(m - 1) % 12]} ${y}`;
+  },
+
+  /**
+   * Compute explicit Present Month MTD window vs Last Month Comparison window
+   * and proportional scale factor when custom comparison dates are chosen.
+   */
+  getComparisonDateWindows(now = new Date()) {
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const year = now.getFullYear();
+    const month = now.getMonth();
+    const todayDate = now.getDate();
+
+    const presentStartIso = `${year}-${String(month + 1).padStart(2, '0')}-01`;
+    const presentEndIso = `${year}-${String(month + 1).padStart(2, '0')}-${String(todayDate).padStart(2, '0')}`;
+    const presentShort = `01 ${months[month]} – ${String(todayDate).padStart(2, '0')} ${months[month]} ${year}`;
+
+    // Previous month calculations
+    const prevMonthDate = new Date(year, month - 1, 1);
+    const prevYear = prevMonthDate.getFullYear();
+    const prevMonth = prevMonthDate.getMonth();
+    const prevMonthDays = new Date(prevYear, prevMonth + 1, 0).getDate();
+    const prevSameDay = Math.min(todayDate, prevMonthDays);
+
+    let compareStartIso = `${prevYear}-${String(prevMonth + 1).padStart(2, '0')}-01`;
+    let compareEndIso = `${prevYear}-${String(prevMonth + 1).padStart(2, '0')}-${String(prevSameDay).padStart(2, '0')}`;
+    let compareLabel = 'Same Period Last Month (LMTD)';
+    let scaleRatio = 1.0;
+
+    if (this.state.comparisonMode === 'prev_full_month') {
+      compareEndIso = `${prevYear}-${String(prevMonth + 1).padStart(2, '0')}-${String(prevMonthDays).padStart(2, '0')}`;
+      compareLabel = 'Last Full Month';
+      scaleRatio = prevMonthDays / Math.max(1, prevSameDay);
+    } else if (this.state.comparisonMode === 'custom' && this.state.compareFrom && this.state.compareTo) {
+      compareStartIso = this.state.compareFrom;
+      compareEndIso = this.state.compareTo;
+      compareLabel = 'Custom Comparison Range';
+      const d1 = new Date(compareStartIso + 'T00:00:00');
+      const d2 = new Date(compareEndIso + 'T00:00:00');
+      const diffDays = Math.max(1, Math.round((d2 - d1) / 86400000) + 1);
+      scaleRatio = diffDays / Math.max(1, prevSameDay);
+    }
+
+    const compareShort = `${this.formatIsoToDisplay(compareStartIso)} – ${this.formatIsoToDisplay(compareEndIso)}`;
+    const compareCompact = `${compareStartIso.slice(8, 10)} ${months[Number(compareStartIso.slice(5, 7)) - 1]}–${compareEndIso.slice(8, 10)} ${months[Number(compareEndIso.slice(5, 7)) - 1]}`;
+
+    return {
+      mode: this.state.comparisonMode,
+      presentStartIso,
+      presentEndIso,
+      presentShort,
+      compareStartIso,
+      compareEndIso,
+      compareShort,
+      compareCompact,
+      compareLabel,
+      scaleRatio
+    };
+  },
+
+  /**
+   * Compute company-level Sales & Collection Growth % vs active comparison window
+   */
+  getCompanyGrowthMetrics() {
+    const win = this.getComparisonDateWindows(new Date());
+    const channels = DASHBOARD_MOCK.channels || [];
+    const categories = DASHBOARD_MOCK.categories || [];
+
+    const baseLmtdSales = channels.reduce((s, ch) => s + (ch.lmtdSales || 0), 0)
+      || categories.reduce((s, c) => s + (c.lmtdValue || 0), 0);
+    const baseLmtdColl = channels.reduce((s, ch) => s + (ch.lmtdCollection || 0), 0);
+    const baseLmtdVol = categories.reduce((s, c) => s + (c.lmtdVolumeMT || 0), 0);
+
+    const compareSales = Math.round(baseLmtdSales * win.scaleRatio);
+    const compareColl = Math.round(baseLmtdColl * win.scaleRatio);
+    const compareVol = parseFloat((baseLmtdVol * win.scaleRatio).toFixed(1));
+
+    const actualSales = DASHBOARD_MOCK.companyTotals.actualSalesValue;
+    const actualColl = DASHBOARD_MOCK.companyTotals.actualCollectionValue;
+    const actualVol = DASHBOARD_MOCK.companyTotals.actualVolumeMT;
+
+    const salesGrowthPct = FMCGMath.getGrowthPct(actualSales, compareSales);
+    const collGrowthPct = FMCGMath.getGrowthPct(actualColl, compareColl);
+    const volGrowthPct = FMCGMath.getGrowthPct(actualVol, compareVol);
+
+    return {
+      window: win,
+      compareSales,
+      compareColl,
+      compareVol,
+      salesGrowthPct,
+      collGrowthPct,
+      volGrowthPct
+    };
+  },
+
+  onComparisonModeChange(mode) {
+    this.state.comparisonMode = mode;
+    if (mode === 'custom' && (!this.state.compareFrom || !this.state.compareTo)) {
+      const win = this.getComparisonDateWindows(new Date());
+      this.state.compareFrom = win.compareStartIso;
+      this.state.compareTo = win.compareEndIso;
+    }
+    this.refreshAll();
+    const labelMap = {
+      lmtd_same_period: 'Last Month Same Period (LMTD)',
+      prev_full_month: 'Last Full Month',
+      custom: 'Custom Comparison Range'
+    };
+    this.showToast(`Comparison period switched to: ${labelMap[mode] || mode}`);
+  },
+
+  onCustomCompareDateChange(fromVal, toVal) {
+    if (fromVal) this.state.compareFrom = fromVal;
+    if (toVal) this.state.compareTo = toVal;
+    if (this.state.compareFrom && this.state.compareTo && this.state.compareFrom > this.state.compareTo) {
+      const tmp = this.state.compareFrom;
+      this.state.compareFrom = this.state.compareTo;
+      this.state.compareTo = tmp;
+    }
+    this.state.comparisonMode = 'custom';
+    this.refreshAll();
+  },
+
+  /**
+   * 1-Click Quick Add Shortcut Router (Enforces RBAC + Focuses Target Form)
+   */
+  quickAddAction(actionType) {
+    this.closeAllNavDropdowns();
+    const routeMap = {
+      customer: { perm: 'add_customer', tab: 'customers', focusId: 'newCustName', toast: 'Ready to add a new Customer.' },
+      employee: { perm: 'add_employee', tab: 'employees', focusId: 'newEmpName', toast: 'Ready to add SR / Incharge / Manager.' },
+      sales_center: { perm: 'add_sales_center', tab: 'centers', modal: 'salesCenter', toast: 'Opening Add Sales Center dialog.' },
+      product: { perm: 'add_product', tab: 'centers', focusId: 'newProdSku', toast: 'Ready to add a new Product / SKU.' },
+      target: { perm: 'manage_targets', tab: 'targets', focusId: 'addSrTgtName', subTab: 'sr', toast: 'Set SR-wise, Category-wise, or Channel-wise Targets.' },
+      bulk_target: { perm: 'bulk_upload', tab: 'targets', subTab: 'bulk', toast: 'Upload Excel/CSV for bulk targets or customers.' },
+      channel: { perm: 'add_channel', tab: 'chmaster', focusId: 'newChCode', toast: 'Ready to add a new Channel (Super Admin).' },
+      category: { perm: 'add_category', tab: 'centers', focusId: 'newCatCode', toast: 'Ready to add a new Product Category (Super Admin).' }
+    };
+
+    const cfg = routeMap[actionType];
+    if (!cfg) return;
+    if (typeof AuthManager !== 'undefined' && !AuthManager.can(cfg.perm)) {
+      this.showToast('You do not have permission for this action.');
+      return;
+    }
+
+    this.switchTab(cfg.tab);
+    if (cfg.subTab && typeof ERPModules !== 'undefined') {
+      ERPModules.switchTargetSubTab(cfg.subTab);
+    }
+
+    setTimeout(() => {
+      if (cfg.modal === 'salesCenter' && typeof ERPModules !== 'undefined') {
+        ERPModules.openSalesCenterModal();
+      } else if (cfg.focusId) {
+        const el = document.getElementById(cfg.focusId);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          el.focus();
+          const form = el.closest('form');
+          if (form) {
+            form.classList.add('quick-focus-highlight');
+            setTimeout(() => form.classList.remove('quick-focus-highlight'), 1800);
+          }
+        }
+      }
+      this.showToast(cfg.toast);
+    }, 80);
   },
 
   /**
@@ -194,6 +375,9 @@ const DashboardApp = {
           ERPModules.closeAssignModal();
           ERPModules.closeSalesCenterModal();
         }
+        if (typeof PoloxySyncUI !== 'undefined' && PoloxySyncUI.closeSyncModal) {
+          PoloxySyncUI.closeSyncModal();
+        }
       }
     });
 
@@ -206,6 +390,7 @@ const DashboardApp = {
   refreshAll() {
     this.renderDataHealthStatus();
     this.renderPaceBanner();
+    this.renderComparisonAndSyncStrip();
     this.renderExecutiveKpis();
     this.renderNeedsAttentionPanel();
     this.renderDailyTrendChart();
@@ -216,6 +401,118 @@ const DashboardApp = {
     this.renderChannelsTable();
     this.renderCollectionRecoveryTable();
     this.renderSalespersonsTable();
+  },
+
+  /**
+   * Render Executive Comparison Window + Growth % + Poloxy ERP Sync Status Strip
+   */
+  renderComparisonAndSyncStrip() {
+    const strip = document.getElementById('comparisonSyncStrip');
+    if (!strip) return;
+
+    const g = this.getCompanyGrowthMetrics();
+    const w = g.window;
+    const isVal = this.state.unit === 'value';
+    const primarySalesGrowth = isVal ? g.salesGrowthPct : g.volGrowthPct;
+    const salesUp = primarySalesGrowth >= 0;
+    const collUp = g.collGrowthPct >= 0;
+
+    // Poloxy Sync Telemetry
+    const syncState = typeof PoloxySyncUI !== 'undefined' ? PoloxySyncUI.state : null;
+    const syncStatus = syncState?.isSyncing
+      ? 'syncing'
+      : (syncState?.syncStatus === 'error' ? 'error' : (syncState?.lastSyncAt ? 'synced' : 'pending'));
+    const statusLabelMap = {
+      synced: 'Synced',
+      syncing: 'Syncing...',
+      error: 'Sync Error',
+      pending: 'Not Synced'
+    };
+    const dotClassMap = {
+      synced: 'sync-dot-ok',
+      syncing: 'sync-dot-busy',
+      error: 'sync-dot-err',
+      pending: 'sync-dot-warn'
+    };
+
+    const dr = syncState?.dateRange || {};
+    const syncedRangeText = (dr.start && dr.end)
+      ? `${dr.start} → ${dr.end}`
+      : 'Range not yet synced';
+    const lastSyncShort = syncState?.lastSyncAt
+      ? syncState.lastSyncAt.replace('T', ' ').slice(0, 16)
+      : 'Never';
+    const txCount = syncState?.metrics?.transactionCount || 0;
+    const canSync = typeof AuthManager === 'undefined' || !AuthManager.currentUser || AuthManager.can('sync_erp');
+
+    strip.innerHTML = `
+      <div class="cs-strip-block cs-compare-block">
+        <div class="cs-strip-head">
+          <span class="cs-strip-title">📊 Growth Comparison Window</span>
+          <select class="header-select" style="height:26px; font-size:0.72rem;" aria-label="Comparison period mode"
+            onchange="DashboardApp.onComparisonModeChange(this.value)">
+            <option value="lmtd_same_period" ${w.mode === 'lmtd_same_period' ? 'selected' : ''}>Last Month Same Period (LMTD)</option>
+            <option value="prev_full_month" ${w.mode === 'prev_full_month' ? 'selected' : ''}>Last Full Month</option>
+            <option value="custom" ${w.mode === 'custom' ? 'selected' : ''}>Custom Date Range</option>
+          </select>
+        </div>
+        <div class="cs-date-pills">
+          <span class="cs-pill cs-pill-present"><strong>Present:</strong> ${w.presentShort}</span>
+          <span class="cs-vs-sep">vs</span>
+          <span class="cs-pill cs-pill-compare"><strong>Compare:</strong> ${w.compareShort}</span>
+        </div>
+        ${w.mode === 'custom' ? `
+          <div class="cs-custom-dates">
+            <label>Compare From: <input type="date" class="erp-input" style="height:26px; font-size:0.72rem;" value="${w.compareStartIso}" onchange="DashboardApp.onCustomCompareDateChange(this.value, null)"></label>
+            <label>To: <input type="date" class="erp-input" style="height:26px; font-size:0.72rem;" value="${w.compareEndIso}" onchange="DashboardApp.onCustomCompareDateChange(null, this.value)"></label>
+          </div>
+        ` : ''}
+        <div class="cs-growth-badges">
+          <span class="growth-pill ${salesUp ? 'growth-up' : 'growth-down'}">
+            ${isVal ? 'Sales Growth' : 'Vol Growth'}: <strong>${FMCGMath.formatPercent(primarySalesGrowth, true)} ${salesUp ? '▲' : '▼'}</strong>
+          </span>
+          <span class="growth-pill ${collUp ? 'growth-up' : 'growth-down'}">
+            Collection Growth: <strong>${FMCGMath.formatPercent(g.collGrowthPct, true)} ${collUp ? '▲' : '▼'}</strong>
+          </span>
+        </div>
+      </div>
+
+      <div class="cs-strip-block cs-sync-block">
+        <div class="cs-strip-head">
+          <span class="cs-strip-title">
+            <span class="sync-dot ${dotClassMap[syncStatus]}"></span>
+            Poloxy ERP Data Sync: <strong>${statusLabelMap[syncStatus]}</strong>
+          </span>
+          ${canSync ? `
+            <button type="button" class="btn-action btn-primary" style="height:26px; font-size:0.72rem; padding:0 0.6rem;"
+              onclick="PoloxySyncUI.openSyncModal()">
+              ⚙️ Sync Range &amp; Logs
+            </button>
+          ` : ''}
+        </div>
+        <div class="cs-date-pills">
+          <span class="cs-pill cs-pill-sync"><strong>Synced Data Range:</strong> ${syncedRangeText}</span>
+          <span class="cs-pill"><strong>Last Sync:</strong> ${lastSyncShort}</span>
+          <span class="cs-pill"><strong>Lines:</strong> ${txCount.toLocaleString()}</span>
+        </div>
+        ${syncStatus === 'error' && syncState?.lastError ? `
+          <div style="font-size:0.72rem; color:var(--color-rose); margin-top:0.25rem;">
+            ⚠️ ${PoloxySyncUI.esc(syncState.lastError)}
+          </div>
+        ` : `
+          <div style="font-size:0.71rem; color:var(--text-muted); margin-top:0.2rem;">
+            Mode: <strong>${syncState?.syncMode === 'custom' ? 'Custom Date Range' : (syncState?.syncMode === 'excel_upload' ? 'Delivery Note Excel Verify' : 'Default MTD Auto-Sync')}</strong>
+            • Auto-Sync: <strong>${syncState?.intervalMinutes ? `Every ${syncState.intervalMinutes}m` : 'Manual'}</strong>
+          </div>
+        `}
+      </div>
+    `;
+
+    // Update table headers with active LMTD date window
+    const quickCatGrowthTh = document.getElementById('quickCatGrowthTh');
+    if (quickCatGrowthTh) quickCatGrowthTh.textContent = `Growth vs ${w.compareCompact}`;
+    const fullCatGrowthTh = document.getElementById('fullCatGrowthTh');
+    if (fullCatGrowthTh) fullCatGrowthTh.textContent = `Growth vs ${w.compareCompact}`;
   },
 
   /**
@@ -553,14 +850,21 @@ const DashboardApp = {
     if (!grid) return;
 
     const daysElapsed = this.state.simulatedDay;
-    const totalDays = DASHBOARD_MOCK.metadata.totalDaysInMonth;
+    const totalDays = this.state.totalWorkingDays || DASHBOARD_MOCK.metadata.totalDaysInMonth;
+    const remainingDays = Math.max(1, totalDays - daysElapsed);
     const isVal = this.state.unit === 'value';
+    const growth = this.getCompanyGrowthMetrics();
+    const cmpLabel = growth.window.compareCompact;
 
     const monthlySalesTarget = isVal ? DASHBOARD_MOCK.companyTotals.monthlySalesTargetValue : DASHBOARD_MOCK.companyTotals.monthlySalesTargetVolumeMT;
     const mtdSalesTarget = FMCGMath.getMtdTarget(monthlySalesTarget, daysElapsed, totalDays);
     const actualSales = isVal ? DASHBOARD_MOCK.companyTotals.actualSalesValue : DASHBOARD_MOCK.companyTotals.actualVolumeMT;
     const salesAchPct = FMCGMath.getAchievementPct(actualSales, mtdSalesTarget);
     const projectedSales = FMCGMath.getProjectedMonthEnd(actualSales, daysElapsed, totalDays);
+    const activeSalesGrowth = isVal ? growth.salesGrowthPct : growth.volGrowthPct;
+    const compareSalesDisp = isVal
+      ? FMCGMath.formatCurrency(growth.compareSales, this.state.notation)
+      : FMCGMath.formatVolume(growth.compareVol, 'MT');
 
     // Collection KPIs (BDT Value only per FMCG accounting rules)
     const monthlyCollTarget = DASHBOARD_MOCK.companyTotals.monthlyCollTargetValue;
@@ -577,13 +881,21 @@ const DashboardApp = {
         <div class="kpi-header">
           <span class="kpi-title">
             MTD Sales Achievement
-            <span class="info-tooltip" title="Sales Ach % = (Actual MTD Sales / MTD Target) × 100">i</span>
+            <span class="info-tooltip" title="Sales Ach % = (Actual MTD Sales / MTD Target) × 100 | Growth % = ((Present - Compare) / Compare) × 100">i</span>
           </span>
           <div class="kpi-icon" aria-hidden="true">📦</div>
         </div>
-        <div class="kpi-main-num" style="color:var(--color-emerald);">${this.formatAmount(actualSales, true)}</div>
-        <div style="font-size:0.8125rem; color:var(--text-muted); margin-bottom:0.4rem;">
+        <div style="display:flex; align-items:baseline; justify-content:space-between; gap:0.4rem; flex-wrap:wrap;">
+          <div class="kpi-main-num" style="color:var(--color-emerald);">${this.formatAmount(actualSales, true)}</div>
+          <span class="growth-pill ${activeSalesGrowth >= 0 ? 'growth-up' : 'growth-down'}" title="Compared against ${growth.window.compareShort}">
+            ${FMCGMath.formatPercent(activeSalesGrowth, true)} ${activeSalesGrowth >= 0 ? '▲' : '▼'}
+          </span>
+        </div>
+        <div style="font-size:0.78rem; color:var(--text-muted); margin-bottom:0.2rem;">
           MTD Target: <strong>${this.formatAmount(mtdSalesTarget, true)}</strong> (Budget: ${this.formatAmount(monthlySalesTarget, true)})
+        </div>
+        <div style="font-size:0.74rem; color:var(--text-dim); margin-bottom:0.35rem;">
+          vs ${cmpLabel}: <strong>${compareSalesDisp}</strong>
         </div>
         <div class="kpi-footer">
           <span>Ach: <strong class="badge ${salesAchPct >= 95 ? 'badge-emerald' : 'badge-amber'}">${salesAchPct.toFixed(1)}%</strong></span>
@@ -596,18 +908,18 @@ const DashboardApp = {
         <div class="kpi-header">
           <span class="kpi-title">
             Required Daily Run Rate (RDRR)
-            <span class="info-tooltip" title="RDRR = (Monthly Budget - Current Sales) / Remaining 16 Days">i</span>
+            <span class="info-tooltip" title="RDRR = (Monthly Budget - Current Sales) / Remaining ${remainingDays} Working Days">i</span>
           </span>
           <div class="kpi-icon" aria-hidden="true">⚡</div>
         </div>
         <div class="kpi-main-num" style="color:var(--color-amber);">
-          ${this.formatAmount(FMCGMath.getRequiredDailyRunRate(monthlySalesTarget, actualSales, Math.max(1, totalDays - daysElapsed)), true)}
+          ${this.formatAmount(FMCGMath.getRequiredDailyRunRate(monthlySalesTarget, actualSales, remainingDays), true)}
         </div>
         <div style="font-size:0.8125rem; color:var(--text-muted); margin-bottom:0.4rem;">
           Pace Target to reach monthly budget
         </div>
         <div class="kpi-footer">
-          <span>Remaining: <strong>${totalDays - daysElapsed} Days</strong></span>
+          <span>Remaining: <strong>${Math.max(0, totalDays - daysElapsed)} Days</strong></span>
           <span class="badge badge-amber">Action Needed</span>
         </div>
       </div>
@@ -617,13 +929,21 @@ const DashboardApp = {
         <div class="kpi-header">
           <span class="kpi-title">
             MTD Cash & Cheque Realization
-            <span class="info-tooltip" title="Collection Ach % = (Actual MTD Collection / MTD Collection Target) × 100">i</span>
+            <span class="info-tooltip" title="Collection Ach % = (Actual MTD Collection / MTD Collection Target) × 100 | Growth vs ${growth.window.compareShort}">i</span>
           </span>
           <div class="kpi-icon" aria-hidden="true">💰</div>
         </div>
-        <div class="kpi-main-num" style="color:var(--color-cyan);">${FMCGMath.formatCurrency(actualColl, this.state.notation)}</div>
-        <div style="font-size:0.8125rem; color:var(--text-muted); margin-bottom:0.4rem;">
+        <div style="display:flex; align-items:baseline; justify-content:space-between; gap:0.4rem; flex-wrap:wrap;">
+          <div class="kpi-main-num" style="color:var(--color-cyan);">${FMCGMath.formatCurrency(actualColl, this.state.notation)}</div>
+          <span class="growth-pill ${growth.collGrowthPct >= 0 ? 'growth-up' : 'growth-down'}" title="Compared against ${growth.window.compareShort}">
+            ${FMCGMath.formatPercent(growth.collGrowthPct, true)} ${growth.collGrowthPct >= 0 ? '▲' : '▼'}
+          </span>
+        </div>
+        <div style="font-size:0.78rem; color:var(--text-muted); margin-bottom:0.2rem;">
           MTD Target: <strong>${FMCGMath.formatCurrency(mtdCollTarget, this.state.notation)}</strong> (Budget: ${FMCGMath.formatCurrency(monthlyCollTarget, this.state.notation)})
+        </div>
+        <div style="font-size:0.74rem; color:var(--text-dim); margin-bottom:0.35rem;">
+          vs ${cmpLabel}: <strong>${FMCGMath.formatCurrency(growth.compareColl, this.state.notation)}</strong>
         </div>
         <div class="kpi-footer">
           <span>Ach: <strong class="badge ${collAchPct >= 95 ? 'badge-cyan' : 'badge-amber'}">${collAchPct.toFixed(1)}%</strong></span>
@@ -981,17 +1301,21 @@ const DashboardApp = {
     const chnBody = document.getElementById('quickChannelsBody');
     if (!catBody || !chnBody) return;
 
-    catBody.innerHTML = DASHBOARD_MOCK.categories.map(cat => `
+    catBody.innerHTML = DASHBOARD_MOCK.categories.map(cat => {
+      const cmp = Math.round((cat.lmtdValue || 0) * this.getComparisonDateWindows().scaleRatio);
+      const gPct = FMCGMath.getGrowthPct(cat.mtdSalesValue, cmp);
+      return `
       <tr class="clickable-row" onclick="DashboardApp.openCategoryDrawer('${cat.id}')">
         <td><span class="row-link">${cat.name}</span></td>
         <td>${FMCGMath.formatCurrency(cat.mtdTargetValue, this.state.notation)}</td>
         <td style="font-weight:700;">${FMCGMath.formatCurrency(cat.mtdSalesValue, this.state.notation)}</td>
         <td><span class="badge ${cat.salesAchPct >= 95 ? 'badge-emerald' : 'badge-amber'}">${cat.salesAchPct.toFixed(1)}%</span></td>
-        <td style="color:${cat.salesGrowthPct >= 0 ? 'var(--color-emerald)' : 'var(--color-rose)'}; font-weight:600;">
-          ${FMCGMath.formatPercent(cat.salesGrowthPct, true)}
+        <td style="color:${gPct >= 0 ? 'var(--color-emerald)' : 'var(--color-rose)'}; font-weight:600;">
+          ${FMCGMath.formatPercent(gPct, true)}
         </td>
       </tr>
-    `).join('');
+    `;
+    }).join('');
 
     chnBody.innerHTML = DASHBOARD_MOCK.channels.map(ch => `
       <tr class="clickable-row" onclick="DashboardApp.openChannelDrawer('${ch.id}')">
@@ -1012,7 +1336,11 @@ const DashboardApp = {
     const tfoot = document.getElementById('categoriesTableFoot');
     if (!tbody || !tfoot) return;
 
-    tbody.innerHTML = DASHBOARD_MOCK.categories.map(cat => `
+    const scaleRatio = this.getComparisonDateWindows().scaleRatio;
+    tbody.innerHTML = DASHBOARD_MOCK.categories.map(cat => {
+      const cmp = Math.round((cat.lmtdValue || 0) * scaleRatio);
+      const gPct = FMCGMath.getGrowthPct(cat.mtdSalesValue, cmp);
+      return `
       <tr class="clickable-row" onclick="DashboardApp.openCategoryDrawer('${cat.id}')">
         <td>
           <div style="display:flex; align-items:center; gap:0.5rem;">
@@ -1024,8 +1352,8 @@ const DashboardApp = {
         <td>${FMCGMath.formatCurrency(cat.mtdTargetValue, this.state.notation)}</td>
         <td style="font-weight:700; color:var(--color-emerald);">${FMCGMath.formatCurrency(cat.mtdSalesValue, this.state.notation)}</td>
         <td><span class="badge ${cat.salesAchPct >= 95 ? 'badge-emerald' : 'badge-amber'}">${cat.salesAchPct.toFixed(1)}%</span></td>
-        <td style="color:${cat.salesGrowthPct >= 0 ? 'var(--color-emerald)' : 'var(--color-rose)'}; font-weight:600;">
-          ${FMCGMath.formatPercent(cat.salesGrowthPct, true)}
+        <td style="color:${gPct >= 0 ? 'var(--color-emerald)' : 'var(--color-rose)'}; font-weight:600;">
+          ${FMCGMath.formatPercent(gPct, true)}
         </td>
 
         <td>${cat.monthlyTargetVolumePrimary.toLocaleString()}</td>
@@ -1041,10 +1369,12 @@ const DashboardApp = {
           </button>
         </td>
       </tr>
-    `).join('');
+    `;
+    }).join('');
 
     // Totals Row
     const totals = DASHBOARD_MOCK.companyTotals;
+    const growth = this.getCompanyGrowthMetrics();
     tfoot.innerHTML = `
       <tr>
         <th>TOTAL (All Categories)</th>
@@ -1052,7 +1382,7 @@ const DashboardApp = {
         <th>${FMCGMath.formatCurrency(totals.mtdSalesTargetValue, this.state.notation)}</th>
         <th style="color:var(--color-emerald);">${FMCGMath.formatCurrency(totals.actualSalesValue, this.state.notation)}</th>
         <th><span class="badge ${totals.salesAchPct >= 95 ? 'badge-emerald' : 'badge-amber'}">${totals.salesAchPct.toFixed(1)}%</span></th>
-        <th>-</th>
+        <th style="color:${growth.salesGrowthPct >= 0 ? 'var(--color-emerald)' : 'var(--color-rose)'};">${FMCGMath.formatPercent(growth.salesGrowthPct, true)}</th>
         <th>-</th>
         <th>-</th>
         <th style="color:var(--color-blue);">${totals.actualVolumeMT.toFixed(1)} MT</th>

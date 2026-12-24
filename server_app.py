@@ -68,17 +68,17 @@ def read_live_state():
     }
 
 
-def execute_sync(source_excel=None):
+def execute_sync(source_excel=None, start_date=None, end_date=None, sync_mode='default'):
     with SYNC_LOCK:
         if SYNC_STATE['isSyncing']:
             return {'ok': False, 'error': 'Sync already in progress'}
         SYNC_STATE['isSyncing'] = True
         SYNC_STATE['lastError'] = None
 
+    t0 = time.time()
     try:
         if IS_VERCEL:
-            # Fetch live from Poloxy and write to /tmp cache (since repo dir is read-only on Vercel)
-            rows, s_dt, e_dt, src = poloxy_auto_sync.fetch_poloxy_delivery_notes()
+            rows, s_dt, e_dt, src = poloxy_auto_sync.fetch_poloxy_delivery_notes(start_date, end_date)
             orig_state_path = poloxy_auto_sync.STATE_JSON_PATH
             orig_data_dir = poloxy_auto_sync.DATA_DIR
             orig_live_js = poloxy_auto_sync.LIVE_JS_PATH
@@ -86,19 +86,33 @@ def execute_sync(source_excel=None):
                 poloxy_auto_sync.DATA_DIR = '/tmp'
                 poloxy_auto_sync.STATE_JSON_PATH = TMP_STATE_PATH
                 poloxy_auto_sync.LIVE_JS_PATH = '/tmp/poloxyLiveData.js'
-                result = poloxy_auto_sync.verify_and_process_delivery_notes(rows, s_dt, e_dt, src)
+                result = poloxy_auto_sync.verify_and_process_delivery_notes(
+                    rows, s_dt, e_dt, src, sync_mode=sync_mode, duration_sec=time.time() - t0
+                )
             finally:
                 poloxy_auto_sync.DATA_DIR = orig_data_dir
                 poloxy_auto_sync.STATE_JSON_PATH = orig_state_path
                 poloxy_auto_sync.LIVE_JS_PATH = orig_live_js
         else:
-            result = poloxy_auto_sync.run_sync(from_excel=source_excel)
+            result = poloxy_auto_sync.run_sync(
+                start_date=start_date, end_date=end_date, from_excel=source_excel, sync_mode=sync_mode
+            )
 
         SYNC_STATE['lastSyncAt'] = result.get('lastSyncAt')
         return result
     except Exception as exc:
         SYNC_STATE['lastError'] = str(exc)
-        return {'ok': False, 'error': str(exc)}
+        return {
+            'ok': False,
+            'syncStatus': 'error',
+            'syncMode': sync_mode,
+            'dateRange': {
+                'start': start_date or 'MTD Start',
+                'end': end_date or 'Today',
+            },
+            'error': str(exc),
+            'timestamp': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+        }
     finally:
         SYNC_STATE['isSyncing'] = False
         if not IS_VERCEL and SYNC_STATE['intervalMinutes'] > 0:
@@ -151,8 +165,16 @@ def api_poloxy_sync():
     if request.method == 'OPTIONS':
         return ('', 204)
     body = request.get_json(silent=True) or {}
+    mode = 'custom' if body.get('mode') == 'custom' else 'default'
+    start_date = body.get('startDate') if mode == 'custom' else None
+    end_date = body.get('endDate') if mode == 'custom' else None
     source_excel = body.get('fromExcel') if not IS_VERCEL else None
-    result = execute_sync(source_excel=source_excel)
+    result = execute_sync(
+        source_excel=source_excel,
+        start_date=start_date,
+        end_date=end_date,
+        sync_mode=mode,
+    )
     result['scheduler'] = dict(SYNC_STATE)
     return jsonify(result), (200 if result.get('ok') else 500)
 
