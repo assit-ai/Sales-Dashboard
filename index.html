@@ -323,18 +323,22 @@
         <!-- Populated by JS -->
       </div>
 
-      <!-- Needs Attention / Action Required Panel (Section 7 Feature) -->
-      <div class="analytics-card" style="margin-bottom:0.65rem;">
-        <div class="analytics-card-header">
-          <div>
-            <h2 class="analytics-card-title">
-              <span style="color:var(--color-rose);">⚠️</span> Operational Action Items (Needs Immediate Attention)
+      <!-- Needs Attention / Action Required Compact Horizontal Slide Carousel -->
+      <div class="analytics-card action-slide-card" style="margin-bottom:0.55rem; padding:0.55rem 0.75rem;">
+        <div class="analytics-card-header" style="margin-bottom:0.45rem; padding-bottom:0.35rem;">
+          <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+            <h2 class="analytics-card-title" style="font-size:0.88rem; margin:0;">
+              <span style="color:var(--color-rose);">⚠️</span> Operational Action Items
             </h2>
-            <p class="analytics-card-subtitle">Accounts, territory officers, and categories lagging behind expected pace</p>
+            <span class="badge badge-rose" id="actionItemsCountBadge">4 Alerts</span>
+            <span style="font-size:0.72rem; color:var(--text-muted);">Swipe or use arrows to slide</span>
           </div>
-          <span class="badge badge-rose" id="actionItemsCountBadge">3 Items</span>
+          <div style="display:flex; align-items:center; gap:0.3rem;">
+            <button type="button" class="btn-action action-slide-btn" onclick="DashboardApp.slideActionItems(-1)" title="Slide Left" aria-label="Slide action items left">◀</button>
+            <button type="button" class="btn-action action-slide-btn" onclick="DashboardApp.slideActionItems(1)" title="Slide Right" aria-label="Slide action items right">▶</button>
+          </div>
         </div>
-        <div class="needs-attention-grid" id="needsAttentionGrid">
+        <div class="needs-attention-slider" id="needsAttentionGrid">
           <!-- Populated by JS -->
         </div>
       </div>

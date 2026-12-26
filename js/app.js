@@ -1013,14 +1013,124 @@ const DashboardApp = {
     this.renderNeedsAttentionPanel();
   },
 
+  slideActionItems(direction) {
+    const track = document.getElementById('needsAttentionGrid');
+    if (!track) return;
+    const card = track.querySelector('.attention-card');
+    const step = card ? (card.offsetWidth + 10) : 280;
+    track.scrollBy({ left: direction * step, behavior: 'smooth' });
+  },
+
   /**
-   * 4. Render Operational "Needs Attention" Panel (Section 7 Feature)
+   * Compact Chart Data Label Formatter (Lakh/Cr or M/K)
+   */
+  formatCompactChartLabel(val, isVal = true) {
+    if (val === null || val === undefined || isNaN(val) || val <= 0) return '';
+    if (!isVal) return `${Number(val).toFixed(0)}T`;
+    if (this.state.notation === 'lakh_crore') {
+      if (val >= 10000000) return `${(val / 10000000).toFixed(2)}Cr`;
+      if (val >= 100000) return `${Math.round(val / 100000)}L`;
+      if (val >= 1000) return `${Math.round(val / 1000)}K`;
+      return `${Math.round(val)}`;
+    }
+    if (val >= 1000000) return `${(val / 1000000).toFixed(1)}M`;
+    if (val >= 1000) return `${Math.round(val / 1000)}K`;
+    return `${Math.round(val)}`;
+  },
+
+  /**
+   * Zero-dependency Chart.js Inline Data Labels Plugin (Bar + Doughnut)
+   */
+  getDataLabelsPlugin(mode = 'bar') {
+    const app = this;
+    return {
+      id: `paragonDataLabels_${mode}`,
+      afterDatasetsDraw(chart) {
+        const { ctx } = chart;
+        const isDark = app.state.theme === 'dark';
+        const labelColor = isDark ? '#E2E8F0' : '#0F172A';
+        ctx.save();
+
+        if (mode === 'doughnut') {
+          const meta = chart.getDatasetMeta(0);
+          const data = chart.data.datasets[0]?.data || [];
+          meta.data.forEach((arc, i) => {
+            const val = Number(data[i] || 0);
+            if (val < 3.5) return;
+            const pos = arc.tooltipPosition();
+            ctx.font = '700 10px Inter, system-ui, sans-serif';
+            ctx.fillStyle = '#FFFFFF';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.shadowColor = 'rgba(0,0,0,0.45)';
+            ctx.shadowBlur = 3;
+            ctx.fillText(`${val.toFixed(1)}%`, pos.x, pos.y);
+          });
+          ctx.restore();
+          return;
+        }
+
+        const isDaily = mode === 'daily';
+        const isVal = app.state.unit === 'value';
+        chart.data.datasets.forEach((ds, dsIdx) => {
+          const meta = chart.getDatasetMeta(dsIdx);
+          if (meta.hidden) return;
+          if (ds.type === 'line') {
+            // Draw single neat pill at right end of daily target line
+            if (isDaily && meta.data.length > 0) {
+              const lastPt = meta.data[meta.data.length - 1];
+              const v = ds.data.find(x => x !== null && x > 0);
+              if (lastPt && v) {
+                const txt = `Target: ${app.formatCompactChartLabel(v, isVal)}/d`;
+                ctx.font = '700 9.5px Inter, system-ui, sans-serif';
+                ctx.fillStyle = '#D97706';
+                ctx.textAlign = 'right';
+                ctx.textBaseline = 'bottom';
+                ctx.fillText(txt, lastPt.x - 2, lastPt.y - 4);
+              }
+            }
+            return;
+          }
+
+          meta.data.forEach((bar, i) => {
+            const raw = ds.data[i];
+            if (raw === null || raw === undefined || Number(raw) <= 0) return;
+            const txt = isDaily
+              ? app.formatCompactChartLabel(Number(raw), isVal)
+              : FMCGMath.formatCurrency(Number(raw), app.state.notation);
+            if (!txt) return;
+
+            ctx.fillStyle = labelColor;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'bottom';
+            if (isDaily) {
+              ctx.save();
+              ctx.translate(bar.x, bar.y - 3);
+              ctx.rotate(-Math.PI / 2);
+              ctx.font = '700 8.5px Inter, system-ui, sans-serif';
+              ctx.textAlign = 'left';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(txt, 2, 0);
+              ctx.restore();
+            } else {
+              ctx.font = '700 10.5px Inter, system-ui, sans-serif';
+              ctx.fillText(txt, bar.x, bar.y - 5);
+            }
+          });
+        });
+
+        ctx.restore();
+      }
+    };
+  },
+
+  /**
+   * 4. Render Operational "Needs Attention" Compact Slide Panel
    */
   renderNeedsAttentionPanel() {
     const grid = document.getElementById('needsAttentionGrid');
     if (!grid) return;
 
-    // Find lagging channels, lagging persons, critical overdue accounts (from Live Poloxy Receivables dor!), and GT Frozen Incharge Gaps
     const laggingChannels = DASHBOARD_MOCK.channels.filter(ch => ch.salesAchPct < 90 || ch.riskLevel === 'High');
     const laggingPersons = DASHBOARD_MOCK.salespersons.filter(sp => sp.pace.status === 'behind' || sp.pace.status === 'critical');
     const overdueAccounts = (DASHBOARD_MOCK.receivables?.topParties || [])
@@ -1034,62 +1144,54 @@ const DashboardApp = {
     if (badge) badge.textContent = `${laggingChannels.length + laggingPersons.length + overdueAccounts.length + (gtFrozenGaps.length > 0 ? 1 : 0)} Alerts`;
 
     grid.innerHTML = `
-      <!-- Card 0: GT Frozen Incharge Gaps (CRITICAL) -->
-      <div class="attention-card" style="border-left:4px solid var(--color-rose); background:rgba(244,63,94,0.08);">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.35rem;">
-          <span style="font-size:0.75rem; text-transform:uppercase; font-weight:800; color:var(--color-rose);">
-            ⚠️ GT Frozen Incharge Gaps
-          </span>
+      <!-- Slide 1: GT Frozen Incharge Gaps -->
+      <div class="attention-card" style="border-left:4px solid var(--color-rose); background:rgba(244,63,94,0.07);">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <span style="font-size:0.71rem; text-transform:uppercase; font-weight:800; color:var(--color-rose);">⚠️ GT Frozen Incharge Gaps</span>
           <span class="badge badge-rose" id="overviewGtFrozenGapCount">${gtFrozenGaps.length}</span>
         </div>
-        <p style="font-size:0.78rem; color:var(--text-muted); margin-bottom:0.5rem;">
-          <strong>${gtFrozenGaps.length}</strong> GT Frozen accounts (Total: ${inchargeGaps.length}) have blank SR Name under Incharge coverage.
+        <p style="font-size:0.73rem; color:var(--text-muted); margin:0.15rem 0;">
+          <strong>${gtFrozenGaps.length}</strong> GT Frozen accounts (Total: ${inchargeGaps.length}) under Incharge coverage.
         </p>
-        <button class="btn-action btn-primary" style="height:28px; font-size:0.75rem; width:100%;" onclick="DashboardApp.switchTab('incharge')">
+        <button class="btn-action btn-primary" style="height:25px; font-size:0.71rem; width:100%; justify-content:center;" onclick="DashboardApp.switchTab('incharge')">
           Resolve Incharge Gaps →
         </button>
       </div>
 
-      <!-- Card 1: Critical Overdue Accounts -->
+      <!-- Slide 2: Critical Overdue Accounts -->
       <div class="attention-card">
-        <div style="font-size:0.75rem; text-transform:uppercase; font-weight:700; color:var(--color-rose); margin-bottom:0.35rem;">
-          🚨 High Overdue Receivables (>30 Days)
-        </div>
-        <div style="font-size:0.8125rem; display:flex; flex-direction:column; gap:0.4rem;">
+        <div style="font-size:0.71rem; text-transform:uppercase; font-weight:700; color:var(--color-rose);">🚨 High Overdue (&gt;30d)</div>
+        <div style="font-size:0.74rem; display:flex; flex-direction:column; gap:0.22rem;">
           ${overdueAccounts.slice(0, 3).map(acc => `
-            <div style="display:flex; justify-content:space-between; border-bottom:1px dashed var(--border-card); padding-bottom:0.25rem;">
-              <span style="font-weight:600;">${acc.name.split('(')[0]}</span>
-              <strong style="color:var(--color-rose);">${FMCGMath.formatCurrency(acc.overdue30, this.state.notation)}</strong>
+            <div style="display:flex; justify-content:space-between; gap:0.35rem; border-bottom:1px dashed var(--border-card); padding-bottom:0.15rem;">
+              <span style="font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${acc.name}">${acc.name.split('(')[0]}</span>
+              <strong style="color:var(--color-rose); white-space:nowrap;">${FMCGMath.formatCurrency(acc.overdue30, this.state.notation)}</strong>
             </div>
           `).join('')}
         </div>
       </div>
 
-      <!-- Card 2: Underperforming Salespersons -->
+      <!-- Slide 3: Underperforming Salespersons -->
       <div class="attention-card warning">
-        <div style="font-size:0.75rem; text-transform:uppercase; font-weight:700; color:var(--color-amber); margin-bottom:0.35rem;">
-          ⏱️ Officers Behind Pace
-        </div>
-        <div style="font-size:0.8125rem; display:flex; flex-direction:column; gap:0.4rem;">
+        <div style="font-size:0.71rem; text-transform:uppercase; font-weight:700; color:var(--color-amber);">⏱️ Officers Behind Pace</div>
+        <div style="font-size:0.74rem; display:flex; flex-direction:column; gap:0.22rem;">
           ${laggingPersons.slice(0, 3).map(sp => `
-            <div style="display:flex; justify-content:space-between; border-bottom:1px dashed var(--border-card); padding-bottom:0.25rem;">
-              <span style="font-weight:600;">${sp.name}</span>
-              <span class="badge ${sp.pace.badgeClass}">${sp.salesAchPct.toFixed(1)}% Ach</span>
+            <div style="display:flex; justify-content:space-between; gap:0.35rem; border-bottom:1px dashed var(--border-card); padding-bottom:0.15rem;">
+              <span style="font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${sp.name}</span>
+              <span class="badge ${sp.pace.badgeClass}" style="font-size:0.65rem; padding:0.08rem 0.35rem;">${sp.salesAchPct.toFixed(1)}%</span>
             </div>
           `).join('')}
         </div>
       </div>
 
-      <!-- Card 3: Lagging Channels & Export -->
+      <!-- Slide 4: Channels with Credit Strain -->
       <div class="attention-card warning">
-        <div style="font-size:0.75rem; text-transform:uppercase; font-weight:700; color:var(--color-amber); margin-bottom:0.35rem;">
-          🏬 Channels with Credit Strain
-        </div>
-        <div style="font-size:0.8125rem; display:flex; flex-direction:column; gap:0.4rem;">
+        <div style="font-size:0.71rem; text-transform:uppercase; font-weight:700; color:var(--color-amber);">🏬 Channels Credit Strain</div>
+        <div style="font-size:0.74rem; display:flex; flex-direction:column; gap:0.22rem;">
           ${laggingChannels.slice(0, 3).map(ch => `
-            <div style="display:flex; justify-content:space-between; border-bottom:1px dashed var(--border-card); padding-bottom:0.25rem;">
-              <span style="font-weight:600;">${ch.name}</span>
-              <span class="badge ${ch.riskLevel === 'High' ? 'badge-rose' : 'badge-amber'}">${ch.riskLevel} Risk</span>
+            <div style="display:flex; justify-content:space-between; gap:0.35rem; border-bottom:1px dashed var(--border-card); padding-bottom:0.15rem;">
+              <span style="font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${ch.name}</span>
+              <span class="badge ${ch.riskLevel === 'High' ? 'badge-rose' : 'badge-amber'}" style="font-size:0.65rem; padding:0.08rem 0.35rem;">${ch.riskLevel}</span>
             </div>
           `).join('')}
         </div>
@@ -1157,6 +1259,7 @@ const DashboardApp = {
       options: {
         responsive: true,
         maintainAspectRatio: false,
+        layout: { padding: { top: 28 } },
         interaction: { mode: 'index', intersect: false },
         plugins: {
           legend: {
@@ -1197,12 +1300,13 @@ const DashboardApp = {
             }
           }
         }
-      }
+      },
+      plugins: [this.getDataLabelsPlugin('daily')]
     });
   },
 
   /**
-   * 6. Render 6-Month Macro Trend Chart (Section 7 Feature)
+   * 6. Render Present MTD vs LMTD Comparison Grouped Bar Chart (Sales Target BAR + Actual Sales + Collection + Data Labels)
    */
   renderSixMonthTrendChart() {
     const ctx = document.getElementById('sixMonthTrendChart');
@@ -1227,30 +1331,30 @@ const DashboardApp = {
         labels,
         datasets: [
           {
-            type: 'line',
             label: 'Sales Target Budget',
             data: targetSales,
-            borderColor: '#F59E0B',
-            borderWidth: 2,
-            borderDash: [4, 4],
-            pointRadius: 3,
-            fill: false,
+            backgroundColor: 'rgba(245, 158, 11, 0.85)',
+            borderColor: '#D97706',
+            borderWidth: 1,
+            borderRadius: 5,
             order: 1
           },
           {
             label: 'Actual Sales Supplied',
             data: actualSales,
-            backgroundColor: 'rgba(16, 185, 129, 0.75)',
+            backgroundColor: 'rgba(16, 185, 129, 0.82)',
             borderColor: '#10B981',
-            borderRadius: 4,
+            borderWidth: 1,
+            borderRadius: 5,
             order: 2
           },
           {
             label: 'Cash Realized (Collection)',
             data: actualColl,
-            backgroundColor: 'rgba(6, 182, 212, 0.75)',
+            backgroundColor: 'rgba(6, 182, 212, 0.82)',
             borderColor: '#06B6D4',
-            borderRadius: 4,
+            borderWidth: 1,
+            borderRadius: 5,
             order: 3
           }
         ]
@@ -1258,6 +1362,7 @@ const DashboardApp = {
       options: {
         responsive: true,
         maintainAspectRatio: false,
+        layout: { padding: { top: 22 } },
         plugins: {
           legend: {
             position: 'top',
@@ -1270,8 +1375,9 @@ const DashboardApp = {
           }
         },
         scales: {
-          x: { grid: { display: false }, ticks: { color: textColor, font: { size: 10 } } },
+          x: { grid: { display: false }, ticks: { color: textColor, font: { size: 11, weight: '600' } } },
           y: {
+            grace: '12%',
             grid: { color: gridColor },
             ticks: {
               color: textColor,
@@ -1279,12 +1385,13 @@ const DashboardApp = {
             }
           }
         }
-      }
+      },
+      plugins: [this.getDataLabelsPlugin('bar')]
     });
   },
 
   /**
-   * 7. Render Category Share Donut Chart
+   * 7. Render Category Share Donut Chart (with Slice % & Legend % Data Labels)
    */
   renderCategoryShareChart() {
     const ctx = document.getElementById('categoryShareChart');
@@ -1293,7 +1400,7 @@ const DashboardApp = {
     const isDark = this.state.theme === 'dark';
     const textColor = isDark ? '#94A3B8' : '#475569';
 
-    const labels = DASHBOARD_MOCK.categories.map(c => c.name);
+    const labels = DASHBOARD_MOCK.categories.map(c => `${c.name} (${c.sharePct.toFixed(1)}%)`);
     const dataValues = DASHBOARD_MOCK.categories.map(c => c.sharePct);
     const colors = DASHBOARD_MOCK.categories.map(c => c.color);
 
@@ -1322,12 +1429,13 @@ const DashboardApp = {
           },
           tooltip: {
             callbacks: {
-              label: (item) => `${item.label}: ${item.raw.toFixed(1)}% Share`
+              label: (item) => `${item.label}`
             }
           }
         },
-        cutout: '68%'
-      }
+        cutout: '58%'
+      },
+      plugins: [this.getDataLabelsPlugin('doughnut')]
     });
   },
 
@@ -1680,6 +1788,7 @@ const DashboardApp = {
       options: {
         responsive: true,
         maintainAspectRatio: false,
+        layout: { padding: { top: 22 } },
         plugins: {
           legend: { position: 'top', labels: { color: textColor, font: { size: 11 } } },
           tooltip: {
@@ -1691,6 +1800,7 @@ const DashboardApp = {
         scales: {
           x: { grid: { display: false }, ticks: { color: textColor, font: { size: 10 } } },
           y: {
+            grace: '12%',
             grid: { color: gridColor },
             ticks: {
               color: textColor,
@@ -1698,7 +1808,8 @@ const DashboardApp = {
             }
           }
         }
-      }
+      },
+      plugins: [this.getDataLabelsPlugin('bar')]
     });
   },
 

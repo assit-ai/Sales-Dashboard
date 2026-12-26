@@ -6,17 +6,19 @@ Works identically on:
   2. Local Windows PC / Office LAN (with built-in 30m/60m background Poloxy auto-sync)
 """
 
+import io
 import json
 import os
 import threading
 import time
 from datetime import datetime, timedelta
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, jsonify, request, send_file, send_from_directory
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IS_VERCEL = bool(os.environ.get('VERCEL') or os.environ.get('VERCEL_ENV'))
 
 import poloxy_auto_sync
+import excel_exporter
 
 # On Vercel, repository filesystem is read-only; keep runtime cache in /tmp
 TMP_STATE_PATH = '/tmp/poloxy_live_state.json' if IS_VERCEL else poloxy_auto_sync.STATE_JSON_PATH
@@ -78,7 +80,14 @@ def execute_sync(source_excel=None, start_date=None, end_date=None, sync_mode='d
     t0 = time.time()
     try:
         if IS_VERCEL:
-            rows, s_dt, e_dt, src = poloxy_auto_sync.fetch_poloxy_delivery_notes(start_date, end_date)
+            (
+                rows, s_dt, e_dt, src,
+                lmtd_rows, prev_s, prev_e,
+                coll_rows, lmtd_coll_rows, coll_excluded,
+                receivables_data,
+            ) = poloxy_auto_sync.fetch_poloxy_delivery_notes(
+                start_date, end_date, include_lmtd=True, include_receivables=False
+            )
             orig_state_path = poloxy_auto_sync.STATE_JSON_PATH
             orig_data_dir = poloxy_auto_sync.DATA_DIR
             orig_live_js = poloxy_auto_sync.LIVE_JS_PATH
@@ -87,7 +96,16 @@ def execute_sync(source_excel=None, start_date=None, end_date=None, sync_mode='d
                 poloxy_auto_sync.STATE_JSON_PATH = TMP_STATE_PATH
                 poloxy_auto_sync.LIVE_JS_PATH = '/tmp/poloxyLiveData.js'
                 result = poloxy_auto_sync.verify_and_process_delivery_notes(
-                    rows, s_dt, e_dt, src, sync_mode=sync_mode, duration_sec=time.time() - t0
+                    rows, s_dt, e_dt, src,
+                    sync_mode=sync_mode,
+                    duration_sec=time.time() - t0,
+                    lmtd_rows=lmtd_rows,
+                    prev_start_dt=prev_s,
+                    prev_end_dt=prev_e,
+                    coll_rows=coll_rows,
+                    lmtd_coll_rows=lmtd_coll_rows,
+                    coll_excluded=coll_excluded,
+                    receivables_data=receivables_data,
                 )
             finally:
                 poloxy_auto_sync.DATA_DIR = orig_data_dir
@@ -198,6 +216,31 @@ def api_sync_config():
         else None
     )
     return jsonify({'ok': True, 'scheduler': dict(SYNC_STATE)})
+
+
+@app.route('/api/export-excel', methods=['POST', 'OPTIONS'])
+def api_export_excel():
+    if request.method == 'OPTIONS':
+        return ('', 204)
+    body = request.get_json(silent=True) or {}
+    export_type = body.get('type', 'single')
+    filename = str(body.get('filename') or 'Paragon_Sales_Export.xlsx').strip()
+    if not filename.lower().endswith('.xlsx'):
+        filename += '.xlsx'
+
+    try:
+        if export_type == 'complete':
+            xlsx_bytes = excel_exporter.build_complete_executive_workbook(body.get('data') or {})
+        else:
+            xlsx_bytes = excel_exporter.build_single_table_workbook(body)
+        return send_file(
+            io.BytesIO(xlsx_bytes),
+            mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            as_attachment=True,
+            download_name=filename,
+        )
+    except Exception as exc:
+        return jsonify({'ok': False, 'error': str(exc)}), 500
 
 
 # =============================================================================

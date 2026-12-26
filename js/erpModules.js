@@ -952,8 +952,18 @@ const ERPModules = {
       },
     };
     const tpl = templates[t] || templates.sr_targets;
-    DashboardExport.exportSingleTable(`Bulk Upload Template (${t})`, tpl.headers, tpl.rows, tpl.name);
-    if (typeof DashboardApp !== 'undefined') DashboardApp.showToast(`Downloaded ${tpl.name}`);
+    DashboardExport.exportSingleTable(
+      `PARAGON AGRO LTD. — BULK UPLOAD TEMPLATE (${t.toUpperCase()})`,
+      tpl.headers,
+      tpl.rows,
+      tpl.name,
+      {
+        isTemplate: true,
+        sheetName: 'Upload Template',
+        subtitle: 'Light-blue cells (#E0F2FE) are editable inputs. Fill rows below the sample entries and upload back.',
+      }
+    );
+    if (typeof DashboardApp !== 'undefined') DashboardApp.showToast(`Downloaded ${tpl.name} (OpenPyXL Styled)`);
   },
 
   handleBulkFileSelect(input) {
@@ -1114,10 +1124,11 @@ const ERPModules = {
         return [r.sr_name, r.channel_code, r.region, r.month, r.target_amount, r.actual_amount, r.actual_amount - r.target_amount, `${pct}%`];
       });
     DashboardExport.exportSingleTable(
-      'Paragon Agro - SR Targets vs Actuals',
+      'PARAGON AGRO LTD. — SR TARGETS VS ACTUALS MATRIX',
       ['SR Name', 'Channel', 'Region', 'Month', 'Target BDT', 'Actual BDT', 'Variance BDT', 'Achievement %'],
       rows,
-      'Paragon_SR_Targets_Matrix.xlsx'
+      'Paragon_SR_Targets_Matrix.xlsx',
+      { editableCols: [4, 5], sheetName: 'SR Targets' }
     );
   },
 

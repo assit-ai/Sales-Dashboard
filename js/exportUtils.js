@@ -5,6 +5,38 @@
 
 const DashboardExport = {
   /**
+   * Primary Strict OpenPyXL Server Export Helper (POST /api/export-excel)
+   * Returns true if server download succeeded, false to fall back to offline SheetJS.
+   */
+  async downloadViaOpenPyXL(payload, filename) {
+    if (typeof location === 'undefined' || !location.protocol.startsWith('http')) {
+      return false;
+    }
+    try {
+      const res = await fetch('/api/export-excel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...payload, filename }),
+      });
+      if (!res.ok) return false;
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }, 250);
+      return true;
+    } catch {
+      return false;
+    }
+  },
+
+  /**
    * Helper to build a styled SheetJS cell with explicit numeric typing
    */
   makeCell(val, type = 'auto', numFormat = null) {
@@ -35,9 +67,13 @@ const DashboardExport = {
   },
 
   /**
-   * Export Full Multi-Sheet Executive Workbook to Excel
+   * Export Full Multi-Sheet Executive Workbook to Excel (Strict OpenPyXL formatted via /api/export-excel)
    */
-  exportCompleteWorkbook(data, math) {
+  async exportCompleteWorkbook(data, math) {
+    const fileName = `Paragon_Sales_Collection_Report_${(data.metadata.currentMonthName || 'Live').replace(/[^a-zA-Z0-9]+/g, '_')}.xlsx`;
+    const ok = await this.downloadViaOpenPyXL({ type: 'complete', data }, fileName);
+    if (ok) return;
+
     if (typeof XLSX === 'undefined') {
       alert('Excel export library is loading, please try again.');
       return;
@@ -357,9 +393,22 @@ const DashboardExport = {
   },
 
   /**
-   * Export Single Table
+   * Export Single Table or Bulk Upload Template (Strict OpenPyXL formatted via /api/export-excel)
    */
-  exportSingleTable(tableTitle, headers, rows, filename = "export.xlsx") {
+  async exportSingleTable(tableTitle, headers, rows, filename = "export.xlsx", options = {}) {
+    const ok = await this.downloadViaOpenPyXL({
+      type: 'single',
+      title: tableTitle,
+      subtitle: options.subtitle || '',
+      sheetName: options.sheetName || 'Data',
+      headers,
+      rows,
+      totalRow: options.totalRow || null,
+      isTemplate: Boolean(options.isTemplate),
+      editableCols: options.editableCols || null,
+    }, filename);
+    if (ok) return;
+
     if (typeof XLSX === 'undefined') {
       alert('Excel export library is loading, please try again.');
       return;

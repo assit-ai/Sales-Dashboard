@@ -1391,3 +1391,57 @@ html[data-theme="dark"] .nav-tab-item.active {
   align-items: center;
   gap: 0.35rem;
 }
+
+/* ============================================================================
+   COMPACT SINGLE-ROW HORIZONTAL SLIDE CAROUSEL (Operational Action Items)
+   ============================================================================ */
+.needs-attention-slider {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.55rem;
+  overflow-x: auto;
+  scroll-behavior: smooth;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: thin;
+  padding-bottom: 2px;
+}
+
+.needs-attention-slider::-webkit-scrollbar {
+  height: 5px;
+}
+
+.needs-attention-slider::-webkit-scrollbar-thumb {
+  background: var(--border-card);
+  border-radius: 999px;
+}
+
+.needs-attention-slider .attention-card {
+  flex: 0 0 calc(25% - 0.42rem);
+  min-width: 245px;
+  scroll-snap-align: start;
+  padding: 0.52rem 0.68rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.25rem;
+}
+
+.action-slide-btn {
+  width: 26px;
+  height: 24px !important;
+  padding: 0 !important;
+  justify-content: center;
+  font-size: 0.7rem !important;
+}
+
+@media (max-width: 1180px) {
+  .needs-attention-slider .attention-card {
+    flex: 0 0 calc(33.333% - 0.4rem);
+  }
+}
+
+@media (max-width: 780px) {
+  .needs-attention-slider .attention-card {
+    flex: 0 0 84%;
+  }
+}
