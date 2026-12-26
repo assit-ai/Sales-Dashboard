@@ -344,8 +344,8 @@
         <div class="analytics-card">
           <div class="analytics-card-header">
             <div>
-              <h2 class="analytics-card-title">Daily Sales vs Daily Collection (MTD November 2026)</h2>
-              <p class="analytics-card-subtitle">Daily realization vs daily target run rate line (Days 1 to 14 actuals)</p>
+              <h2 class="analytics-card-title" id="dailyTrendTitle">Daily Sales Trend (Weekly-Report-Aligned MTD)</h2>
+              <p class="analytics-card-subtitle" id="dailyTrendSubtitle">Live Poloxy ERP Delivery Note daily sales vs daily target pace</p>
             </div>
             <span class="badge badge-emerald" id="trendUnitBadge">Value (BDT)</span>
           </div>
@@ -367,14 +367,14 @@
         </div>
       </div>
 
-      <!-- 6-Month Trend Chart (Section 7 Feature) -->
+      <!-- Present MTD vs Last Month LMTD Comparison Chart -->
       <div class="analytics-card" style="margin-bottom:0.65rem;">
         <div class="analytics-card-header">
           <div>
-            <h2 class="analytics-card-title">6-Month Macro Performance Trend (Jun 2026 - Nov 2026)</h2>
-            <p class="analytics-card-subtitle">Monthly Sales Target vs Actual Sales vs Realized Collection trajectory</p>
+            <h2 class="analytics-card-title" id="macroTrendTitle">Present MTD vs Last Month Same Period (LMTD) Comparison</h2>
+            <p class="analytics-card-subtitle" id="macroTrendSubtitle">Official Weekly-Report Target vs Present MTD Sales vs Previous Month LMTD Sales</p>
           </div>
-          <span class="badge badge-blue">Historical Trend</span>
+          <span class="badge badge-blue">Live Poloxy ERP</span>
         </div>
         <div style="height: 230px; position:relative;">
           <canvas id="sixMonthTrendChart"></canvas>
@@ -525,9 +525,93 @@
     </div>
 
     <!-- =========================================================================
-         TAB 4: COLLECTION & RECOVERY TRACKER (CFO Credit Matrix)
+         TAB 4: COLLECTION & RECOVERY TRACKER (Poloxy Receipt Approval 1 Live)
          ========================================================================= -->
     <div id="view-collections" class="tab-view-content" style="display:none;">
+
+      <!-- 5-Branch Poloxy Receipt Approval 1 Live Collection Matrix -->
+      <div class="analytics-card" style="margin-bottom:0.65rem;">
+        <div class="analytics-card-header">
+          <div>
+            <h2 class="analytics-card-title">🏦 Poloxy Receipt Approval 1 — 5-Branch Live Collection Summary</h2>
+            <p class="analytics-card-subtitle" id="branchCollSubtitle">Status: All • Same Date Range as Sales • Rent &amp; Non-Collection Refunds Automatically Excluded</p>
+          </div>
+          <span class="badge badge-emerald" id="branchCollExclBadge">Rent/Non-Coll Excl: 0</span>
+        </div>
+        <div class="table-responsive">
+          <table class="enterprise-table">
+            <thead>
+              <tr>
+                <th>Poloxy Branch</th>
+                <th>MTD Sales (BDT)</th>
+                <th>MTD Collection (BDT)</th>
+                <th>LMTD Collection (BDT)</th>
+                <th>Coll Growth %</th>
+                <th>Coll Efficiency</th>
+                <th>Receipts</th>
+              </tr>
+            </thead>
+            <tbody id="branchCollectionBody"></tbody>
+            <tfoot id="branchCollectionFoot"></tfoot>
+          </table>
+        </div>
+        <div id="branchCollExcludedBox" style="display:none; margin-top:0.55rem; font-size:0.75rem; color:var(--color-amber); background:rgba(245,158,11,0.1); border:1px solid rgba(245,158,11,0.3); border-radius:0.45rem; padding:0.45rem 0.65rem;"></div>
+      </div>
+
+      <!-- 5-Branch Poloxy Receivable Balance (dor) Live Matrix + Top Receivable Parties -->
+      <div class="chart-panel-grid two-col" style="margin-bottom:0.65rem;">
+        <div class="analytics-card">
+          <div class="analytics-card-header">
+            <div>
+              <h2 class="analytics-card-title">🧾 Poloxy Receivable Balance (dor) — 5 Branches</h2>
+              <p class="analytics-card-subtitle">Exact SUNDRY DEBTORS Ledger: Net Closing = Gross Due (DR) − Customer Advances (CR)</p>
+            </div>
+            <span class="badge badge-rose">0.00 Variance</span>
+          </div>
+          <div class="table-responsive">
+            <table class="enterprise-table">
+              <thead>
+                <tr>
+                  <th>Branch</th>
+                  <th>Opening Net</th>
+                  <th>Closing Net</th>
+                  <th>Gross Due (DR)</th>
+                  <th>Advances (CR)</th>
+                  <th>Carryover &gt;30d</th>
+                  <th>Parties</th>
+                </tr>
+              </thead>
+              <tbody id="branchReceivableBody"></tbody>
+              <tfoot id="branchReceivableFoot"></tfoot>
+            </table>
+          </div>
+        </div>
+
+        <div class="analytics-card">
+          <div class="analytics-card-header">
+            <div>
+              <h2 class="analytics-card-title">🚨 Top 15 Highest Receivable Accounts (Gross DR)</h2>
+              <p class="analytics-card-subtitle">Live Poloxy party closing receivables &amp; prior-period unpaid carryover</p>
+            </div>
+          </div>
+          <div class="table-responsive" style="max-height:310px; overflow-y:auto;">
+            <table class="enterprise-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Party Name</th>
+                  <th>Branch</th>
+                  <th>Group</th>
+                  <th>Opening</th>
+                  <th>Closing Due</th>
+                  <th>Carryover &gt;30d</th>
+                </tr>
+              </thead>
+              <tbody id="topReceivablePartiesBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
       
       <!-- Dual Bar Chart: Sales vs Collection by Channel -->
       <div class="analytics-card" style="margin-bottom:0.65rem;">
@@ -1429,13 +1513,13 @@
   <!-- Toast Notification Container -->
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
-  <!-- Offline Local Scripts -->
+  <!-- Offline Local Scripts (poloxyLiveData MUST load before mockData so live Weekly-Report MTD builds immediately) -->
   <script src="assets/chart.min.js"></script>
   <script src="assets/xlsx.full.min.js"></script>
   <script src="js/fmcgMath.js"></script>
+  <script src="js/poloxyLiveData.js"></script>
   <script src="js/mockData.js"></script>
   <script src="js/erpSchemaData.js"></script>
-  <script src="js/poloxyLiveData.js"></script>
   <script src="js/authAndAdmin.js"></script>
   <script src="js/erpModules.js"></script>
   <script src="js/poloxySyncUI.js"></script>

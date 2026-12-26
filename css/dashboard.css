@@ -1240,110 +1240,83 @@ html[data-theme="dark"] .nav-tab-item.active {
 }
 
 /* ============================================================================
-   EXECUTIVE COMPARISON WINDOW & POLOXY LIVE SYNC STATUS STRIP
+   ULTRA-COMPACT SINGLE-ROW GROWTH COMPARISON & POLOXY SYNC STRIP (~40px)
    ============================================================================ */
 .comparison-sync-strip {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
-  gap: 0.65rem;
-  margin-bottom: 0.75rem;
-}
-
-.cs-strip-block {
-  background: var(--bg-card);
-  border: 1px solid var(--border-card);
-  border-radius: 0.65rem;
-  padding: 0.65rem 0.85rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.42rem;
-  box-shadow: var(--shadow-sm);
-}
-
-.cs-compare-block {
-  border-left: 3px solid var(--color-indigo);
-}
-
-.cs-sync-block {
-  border-left: 3px solid var(--color-emerald);
-}
-
-.cs-strip-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
   flex-wrap: wrap;
+  gap: 0.45rem 0.75rem;
+  background: var(--bg-card);
+  border: 1px solid var(--border-card);
+  border-left: 3px solid var(--color-emerald);
+  border-radius: 0.55rem;
+  padding: 0.34rem 0.65rem;
+  margin-bottom: 0.55rem;
+  box-shadow: var(--shadow-sm);
 }
 
-.cs-strip-title {
-  font-size: 0.78rem;
-  font-weight: 700;
-  color: var(--text-main);
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-}
-
-.cs-date-pills {
+.cs-compact-left,
+.cs-compact-right {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0.38rem;
+  gap: 0.4rem;
 }
 
-.cs-pill {
-  font-size: 0.72rem;
+.cs-compact-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.74rem;
   color: var(--text-main);
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-card);
-  padding: 0.18rem 0.5rem;
-  border-radius: 0.38rem;
+  white-space: nowrap;
 }
 
-.cs-pill-present {
-  border-color: rgba(16, 185, 129, 0.35);
+.cs-compact-select {
+  height: 24px !important;
+  font-size: 0.71rem !important;
+  padding: 0 0.35rem !important;
 }
 
-.cs-pill-compare {
-  border-color: rgba(99, 102, 241, 0.35);
+.cs-compact-date {
+  height: 24px !important;
+  font-size: 0.7rem !important;
+  padding: 0 0.3rem !important;
 }
 
-.cs-pill-sync {
-  border-color: rgba(6, 182, 212, 0.4);
+.cs-compact-btn {
+  height: 24px !important;
+  font-size: 0.71rem !important;
+  padding: 0 0.5rem !important;
+}
+
+.cs-sync-range {
   color: var(--color-cyan);
+  font-weight: 700;
+  font-size: 0.73rem;
+}
+
+.cs-sync-meta {
+  color: var(--text-muted);
+  font-size: 0.7rem;
 }
 
 .cs-vs-sep {
-  font-size: 0.7rem;
+  font-size: 0.66rem;
   font-weight: 800;
   color: var(--text-muted);
   text-transform: uppercase;
 }
 
-.cs-custom-dates {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.55rem;
-  align-items: center;
-  font-size: 0.72rem;
-  color: var(--text-muted);
-}
-
-.cs-growth-badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.45rem;
-  align-items: center;
-}
-
 .growth-pill {
   display: inline-flex;
   align-items: center;
-  gap: 0.25rem;
-  font-size: 0.72rem;
+  gap: 0.22rem;
+  font-size: 0.71rem;
   font-weight: 700;
-  padding: 0.18rem 0.5rem;
+  padding: 0.12rem 0.45rem;
   border-radius: 999px;
   white-space: nowrap;
 }

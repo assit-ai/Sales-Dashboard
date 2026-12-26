@@ -41,27 +41,34 @@ const DashboardApp = {
    */
   getComparisonDateWindows(now = new Date()) {
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const liveP = (typeof DASHBOARD_MOCK !== 'undefined' && DASHBOARD_MOCK.metadata?.presentRange) ? DASHBOARD_MOCK.metadata.presentRange : null;
+    const liveL = (typeof DASHBOARD_MOCK !== 'undefined' && DASHBOARD_MOCK.metadata?.lmtdRange) ? DASHBOARD_MOCK.metadata.lmtdRange : null;
+
     const year = now.getFullYear();
     const month = now.getMonth();
     const todayDate = now.getDate();
 
-    const presentStartIso = `${year}-${String(month + 1).padStart(2, '0')}-01`;
-    const presentEndIso = `${year}-${String(month + 1).padStart(2, '0')}-${String(todayDate).padStart(2, '0')}`;
-    const presentShort = `01 ${months[month]} – ${String(todayDate).padStart(2, '0')} ${months[month]} ${year}`;
+    const presentStartIso = liveP?.startIso || `${year}-${String(month + 1).padStart(2, '0')}-01`;
+    const presentEndIso = liveP?.endIso || `${year}-${String(month + 1).padStart(2, '0')}-${String(todayDate).padStart(2, '0')}`;
+    const presentShort = liveP?.label || `01 ${months[month]} – ${String(todayDate).padStart(2, '0')} ${months[month]} ${year}`;
+    const presentCompact = `${presentStartIso.slice(8, 10)} ${months[Number(presentStartIso.slice(5, 7)) - 1]}–${presentEndIso.slice(8, 10)} ${months[Number(presentEndIso.slice(5, 7)) - 1]}`;
 
-    // Previous month calculations
-    const prevMonthDate = new Date(year, month - 1, 1);
+    // Previous month calculations (anchored to synced present range so it matches Weekly Sales Report 100%)
+    const pStartDt = new Date(presentStartIso + 'T00:00:00');
+    const pEndDt = new Date(presentEndIso + 'T00:00:00');
+    const prevMonthDate = new Date(pStartDt.getFullYear(), pStartDt.getMonth() - 1, 1);
     const prevYear = prevMonthDate.getFullYear();
     const prevMonth = prevMonthDate.getMonth();
     const prevMonthDays = new Date(prevYear, prevMonth + 1, 0).getDate();
-    const prevSameDay = Math.min(todayDate, prevMonthDays);
+    const prevSameDay = Math.min(pEndDt.getDate(), prevMonthDays);
 
-    let compareStartIso = `${prevYear}-${String(prevMonth + 1).padStart(2, '0')}-01`;
-    let compareEndIso = `${prevYear}-${String(prevMonth + 1).padStart(2, '0')}-${String(prevSameDay).padStart(2, '0')}`;
+    let compareStartIso = liveL?.startIso || `${prevYear}-${String(prevMonth + 1).padStart(2, '0')}-01`;
+    let compareEndIso = liveL?.endIso || `${prevYear}-${String(prevMonth + 1).padStart(2, '0')}-${String(prevSameDay).padStart(2, '0')}`;
     let compareLabel = 'Same Period Last Month (LMTD)';
     let scaleRatio = 1.0;
 
     if (this.state.comparisonMode === 'prev_full_month') {
+      compareStartIso = `${prevYear}-${String(prevMonth + 1).padStart(2, '0')}-01`;
       compareEndIso = `${prevYear}-${String(prevMonth + 1).padStart(2, '0')}-${String(prevMonthDays).padStart(2, '0')}`;
       compareLabel = 'Last Full Month';
       scaleRatio = prevMonthDays / Math.max(1, prevSameDay);
@@ -83,6 +90,7 @@ const DashboardApp = {
       presentStartIso,
       presentEndIso,
       presentShort,
+      presentCompact,
       compareStartIso,
       compareEndIso,
       compareShort,
@@ -388,6 +396,7 @@ const DashboardApp = {
    * Refresh all components reacting to state or data changes
    */
   refreshAll() {
+    this.syncDepotDropdownOptions();
     this.renderDataHealthStatus();
     this.renderPaceBanner();
     this.renderComparisonAndSyncStrip();
@@ -403,8 +412,19 @@ const DashboardApp = {
     this.renderSalespersonsTable();
   },
 
+  syncDepotDropdownOptions() {
+    const sel = document.getElementById('depotSelector');
+    if (!sel || !DASHBOARD_MOCK?.depots || DASHBOARD_MOCK.depots.length === 0) return;
+    const current = this.state.selectedDepot || 'all';
+    const existingFirst = sel.options[1]?.value || '';
+    if (existingFirst === DASHBOARD_MOCK.depots[0]?.id) return;
+    sel.innerHTML = `<option value="all">All Depots (${DASHBOARD_MOCK.depots.length})</option>` +
+      DASHBOARD_MOCK.depots.map(d => `<option value="${d.id}" ${d.id === current ? 'selected' : ''}>${d.name}</option>`).join('');
+    sel.value = current;
+  },
+
   /**
-   * Render Executive Comparison Window + Growth % + Poloxy ERP Sync Status Strip
+   * Render Ultra-Compact Single-Row Growth Comparison & Poloxy ERP Sync Strip
    */
   renderComparisonAndSyncStrip() {
     const strip = document.getElementById('comparisonSyncStrip');
@@ -415,6 +435,7 @@ const DashboardApp = {
     const isVal = this.state.unit === 'value';
     const primarySalesGrowth = isVal ? g.salesGrowthPct : g.volGrowthPct;
     const salesUp = primarySalesGrowth >= 0;
+    const hasColl = DASHBOARD_MOCK.companyTotals.actualCollectionValue > 0 && g.compareColl > 0;
     const collUp = g.collGrowthPct >= 0;
 
     // Poloxy Sync Telemetry
@@ -422,97 +443,63 @@ const DashboardApp = {
     const syncStatus = syncState?.isSyncing
       ? 'syncing'
       : (syncState?.syncStatus === 'error' ? 'error' : (syncState?.lastSyncAt ? 'synced' : 'pending'));
-    const statusLabelMap = {
-      synced: 'Synced',
-      syncing: 'Syncing...',
-      error: 'Sync Error',
-      pending: 'Not Synced'
-    };
-    const dotClassMap = {
-      synced: 'sync-dot-ok',
-      syncing: 'sync-dot-busy',
-      error: 'sync-dot-err',
-      pending: 'sync-dot-warn'
-    };
+    const statusLabelMap = { synced: 'Synced', syncing: 'Syncing...', error: 'Error', pending: 'Ready' };
+    const dotClassMap = { synced: 'sync-dot-ok', syncing: 'sync-dot-busy', error: 'sync-dot-err', pending: 'sync-dot-warn' };
 
     const dr = syncState?.dateRange || {};
-    const syncedRangeText = (dr.start && dr.end)
-      ? `${dr.start} → ${dr.end}`
-      : 'Range not yet synced';
-    const lastSyncShort = syncState?.lastSyncAt
-      ? syncState.lastSyncAt.replace('T', ' ').slice(0, 16)
-      : 'Never';
-    const txCount = syncState?.metrics?.transactionCount || 0;
+    const syncedRangeText = (dr.start && dr.end) ? `${dr.start} → ${dr.end}` : 'Not synced';
+    const lastSyncTime = syncState?.lastSyncAt ? syncState.lastSyncAt.replace('T', ' ').slice(11, 16) : '--:--';
+    const txCount = syncState?.metrics?.transactionCount || DASHBOARD_MOCK.metadata?.txCount || 0;
     const canSync = typeof AuthManager === 'undefined' || !AuthManager.currentUser || AuthManager.can('sync_erp');
 
     strip.innerHTML = `
-      <div class="cs-strip-block cs-compare-block">
-        <div class="cs-strip-head">
-          <span class="cs-strip-title">📊 Growth Comparison Window</span>
-          <select class="header-select" style="height:26px; font-size:0.72rem;" aria-label="Comparison period mode"
-            onchange="DashboardApp.onComparisonModeChange(this.value)">
-            <option value="lmtd_same_period" ${w.mode === 'lmtd_same_period' ? 'selected' : ''}>Last Month Same Period (LMTD)</option>
-            <option value="prev_full_month" ${w.mode === 'prev_full_month' ? 'selected' : ''}>Last Full Month</option>
-            <option value="custom" ${w.mode === 'custom' ? 'selected' : ''}>Custom Date Range</option>
-          </select>
-        </div>
-        <div class="cs-date-pills">
-          <span class="cs-pill cs-pill-present"><strong>Present:</strong> ${w.presentShort}</span>
-          <span class="cs-vs-sep">vs</span>
-          <span class="cs-pill cs-pill-compare"><strong>Compare:</strong> ${w.compareShort}</span>
-        </div>
+      <div class="cs-compact-left">
+        <span class="cs-compact-item" title="Present: ${w.presentShort} vs Compare: ${w.compareShort}">
+          📊 <strong>${w.presentCompact}</strong> <span class="cs-vs-sep">vs</span> <strong>${w.compareCompact}</strong>
+        </span>
+        <select class="header-select cs-compact-select" aria-label="Comparison period mode"
+          onchange="DashboardApp.onComparisonModeChange(this.value)">
+          <option value="lmtd_same_period" ${w.mode === 'lmtd_same_period' ? 'selected' : ''}>LMTD</option>
+          <option value="prev_full_month" ${w.mode === 'prev_full_month' ? 'selected' : ''}>Full Prev</option>
+          <option value="custom" ${w.mode === 'custom' ? 'selected' : ''}>Custom</option>
+        </select>
         ${w.mode === 'custom' ? `
-          <div class="cs-custom-dates">
-            <label>Compare From: <input type="date" class="erp-input" style="height:26px; font-size:0.72rem;" value="${w.compareStartIso}" onchange="DashboardApp.onCustomCompareDateChange(this.value, null)"></label>
-            <label>To: <input type="date" class="erp-input" style="height:26px; font-size:0.72rem;" value="${w.compareEndIso}" onchange="DashboardApp.onCustomCompareDateChange(null, this.value)"></label>
-          </div>
+          <input type="date" class="erp-input cs-compact-date" value="${w.compareStartIso}" title="Compare From" onchange="DashboardApp.onCustomCompareDateChange(this.value, null)">
+          <span class="cs-vs-sep">→</span>
+          <input type="date" class="erp-input cs-compact-date" value="${w.compareEndIso}" title="Compare To" onchange="DashboardApp.onCustomCompareDateChange(null, this.value)">
         ` : ''}
-        <div class="cs-growth-badges">
-          <span class="growth-pill ${salesUp ? 'growth-up' : 'growth-down'}">
-            ${isVal ? 'Sales Growth' : 'Vol Growth'}: <strong>${FMCGMath.formatPercent(primarySalesGrowth, true)} ${salesUp ? '▲' : '▼'}</strong>
-          </span>
+        <span class="growth-pill ${salesUp ? 'growth-up' : 'growth-down'}" title="Weekly-Report-aligned Sales Growth vs ${w.compareShort}">
+          ${isVal ? 'Sales' : 'Vol'}: <strong>${FMCGMath.formatPercent(primarySalesGrowth, true)} ${salesUp ? '▲' : '▼'}</strong>
+        </span>
+        ${hasColl ? `
           <span class="growth-pill ${collUp ? 'growth-up' : 'growth-down'}">
-            Collection Growth: <strong>${FMCGMath.formatPercent(g.collGrowthPct, true)} ${collUp ? '▲' : '▼'}</strong>
+            Coll: <strong>${FMCGMath.formatPercent(g.collGrowthPct, true)} ${collUp ? '▲' : '▼'}</strong>
           </span>
-        </div>
+        ` : ''}
       </div>
 
-      <div class="cs-strip-block cs-sync-block">
-        <div class="cs-strip-head">
-          <span class="cs-strip-title">
-            <span class="sync-dot ${dotClassMap[syncStatus]}"></span>
-            Poloxy ERP Data Sync: <strong>${statusLabelMap[syncStatus]}</strong>
-          </span>
-          ${canSync ? `
-            <button type="button" class="btn-action btn-primary" style="height:26px; font-size:0.72rem; padding:0 0.6rem;"
-              onclick="PoloxySyncUI.openSyncModal()">
-              ⚙️ Sync Range &amp; Logs
-            </button>
-          ` : ''}
-        </div>
-        <div class="cs-date-pills">
-          <span class="cs-pill cs-pill-sync"><strong>Synced Data Range:</strong> ${syncedRangeText}</span>
-          <span class="cs-pill"><strong>Last Sync:</strong> ${lastSyncShort}</span>
-          <span class="cs-pill"><strong>Lines:</strong> ${txCount.toLocaleString()}</span>
-        </div>
-        ${syncStatus === 'error' && syncState?.lastError ? `
-          <div style="font-size:0.72rem; color:var(--color-rose); margin-top:0.25rem;">
-            ⚠️ ${PoloxySyncUI.esc(syncState.lastError)}
-          </div>
-        ` : `
-          <div style="font-size:0.71rem; color:var(--text-muted); margin-top:0.2rem;">
-            Mode: <strong>${syncState?.syncMode === 'custom' ? 'Custom Date Range' : (syncState?.syncMode === 'excel_upload' ? 'Delivery Note Excel Verify' : 'Default MTD Auto-Sync')}</strong>
-            • Auto-Sync: <strong>${syncState?.intervalMinutes ? `Every ${syncState.intervalMinutes}m` : 'Manual'}</strong>
-          </div>
-        `}
+      <div class="cs-compact-right">
+        <span class="cs-compact-item" title="Source: ${syncState?.source || 'Poloxy ERP'} | Last Sync: ${syncState?.lastSyncAt || '-'} | Mode: ${syncState?.syncMode || 'default'}">
+          <span class="sync-dot ${dotClassMap[syncStatus]}"></span>
+          <strong>${statusLabelMap[syncStatus]}</strong>
+          <span class="cs-sync-range">${syncedRangeText}</span>
+          <span class="cs-sync-meta">(${lastSyncTime} • ${txCount.toLocaleString()} lines)</span>
+        </span>
+        ${canSync ? `
+          <button type="button" class="btn-action btn-primary cs-compact-btn" onclick="PoloxySyncUI.openSyncModal()" title="Open Default MTD / Custom Date Range Sync & History">
+            ⚙️ Sync Range &amp; Logs
+          </button>
+        ` : ''}
       </div>
     `;
 
-    // Update table headers with active LMTD date window
+    // Sync dynamic chart titles & table headers with active period
     const quickCatGrowthTh = document.getElementById('quickCatGrowthTh');
     if (quickCatGrowthTh) quickCatGrowthTh.textContent = `Growth vs ${w.compareCompact}`;
     const fullCatGrowthTh = document.getElementById('fullCatGrowthTh');
     if (fullCatGrowthTh) fullCatGrowthTh.textContent = `Growth vs ${w.compareCompact}`;
+    const dtTitle = document.getElementById('dailyTrendTitle');
+    if (dtTitle) dtTitle.textContent = `Daily Sales Trend (${w.presentShort})`;
   },
 
   /**
@@ -814,6 +801,53 @@ const DashboardApp = {
       </div>
     `;
 
+    const exclList = DASHBOARD_MOCK.collections?.excludedEntries || [];
+    const branchList = DASHBOARD_MOCK.collections?.byBranch || [];
+    if (branchList.length > 0) {
+      body.innerHTML += `
+        <h4 style="font-size:0.875rem; font-weight:700; margin:1.1rem 0 0.55rem;">Poloxy Receipt Approval 1 — 5-Branch Collection Summary</h4>
+        <div class="table-responsive" style="margin-bottom:0.85rem;">
+          <table class="enterprise-table">
+            <thead><tr><th>Branch</th><th>MTD Sales</th><th>MTD Collection</th><th>LMTD Coll</th><th>Growth</th><th>Efficiency</th><th>Receipts</th></tr></thead>
+            <tbody>
+              ${branchList.map(b => `
+                <tr>
+                  <td style="font-weight:600;">${b.branchName}</td>
+                  <td>${FMCGMath.formatCurrency(b.salesMtd, this.state.notation)}</td>
+                  <td style="font-weight:700; color:var(--color-cyan);">${FMCGMath.formatCurrency(b.mtdColl, this.state.notation)}</td>
+                  <td>${FMCGMath.formatCurrency(b.lmtdColl, this.state.notation)}</td>
+                  <td style="color:${b.collGrowthPct >= 0 ? 'var(--color-emerald)' : 'var(--color-rose)'}; font-weight:600;">${FMCGMath.formatPercent(b.collGrowthPct, true)}</td>
+                  <td><span class="badge ${b.collEfficiency >= 90 ? 'badge-emerald' : 'badge-amber'}">${b.collEfficiency.toFixed(1)}%</span></td>
+                  <td>${b.receiptCount}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+    if (exclList.length > 0) {
+      body.innerHTML += `
+        <h4 style="font-size:0.84rem; font-weight:700; margin:0.65rem 0 0.4rem; color:var(--color-amber);">Excluded Non-Collection / Rent Entries (${exclList.length})</h4>
+        <div class="table-responsive">
+          <table class="enterprise-table">
+            <thead><tr><th>Date</th><th>Branch</th><th>Particular</th><th>Amount</th><th>Reason</th></tr></thead>
+            <tbody>
+              ${exclList.map(e => `
+                <tr>
+                  <td>${e.date}</td>
+                  <td>${e.branch}</td>
+                  <td style="font-weight:600;">${e.particular}</td>
+                  <td style="color:var(--color-rose); font-weight:700;">${FMCGMath.formatCurrency(e.amount, this.state.notation)}</td>
+                  <td><span class="badge badge-amber">${e.reason}</span></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
     modal.classList.add('active');
   },
 
@@ -849,15 +883,19 @@ const DashboardApp = {
     const grid = document.getElementById('executiveKpiGrid');
     if (!grid) return;
 
-    const daysElapsed = this.state.simulatedDay;
-    const totalDays = this.state.totalWorkingDays || DASHBOARD_MOCK.metadata.totalDaysInMonth;
+    const pRange = DASHBOARD_MOCK.metadata?.presentRange;
+    const isLive = Boolean(DASHBOARD_MOCK.metadata?.isLiveData);
+    const daysElapsed = this.state.isManualDayOverride ? this.state.simulatedDay : (pRange?.daysCount || this.state.simulatedDay);
+    const totalDays = this.state.isManualDayOverride ? (this.state.totalWorkingDays || 30) : (pRange?.daysInMonth || 31);
     const remainingDays = Math.max(1, totalDays - daysElapsed);
     const isVal = this.state.unit === 'value';
     const growth = this.getCompanyGrowthMetrics();
     const cmpLabel = growth.window.compareCompact;
 
     const monthlySalesTarget = isVal ? DASHBOARD_MOCK.companyTotals.monthlySalesTargetValue : DASHBOARD_MOCK.companyTotals.monthlySalesTargetVolumeMT;
-    const mtdSalesTarget = FMCGMath.getMtdTarget(monthlySalesTarget, daysElapsed, totalDays);
+    const mtdSalesTarget = (!this.state.isManualDayOverride && isLive)
+      ? (isVal ? DASHBOARD_MOCK.companyTotals.mtdSalesTargetValue : DASHBOARD_MOCK.companyTotals.mtdSalesTargetVolumeMT)
+      : FMCGMath.getMtdTarget(monthlySalesTarget, daysElapsed, totalDays);
     const actualSales = isVal ? DASHBOARD_MOCK.companyTotals.actualSalesValue : DASHBOARD_MOCK.companyTotals.actualVolumeMT;
     const salesAchPct = FMCGMath.getAchievementPct(actualSales, mtdSalesTarget);
     const projectedSales = FMCGMath.getProjectedMonthEnd(actualSales, daysElapsed, totalDays);
@@ -865,23 +903,19 @@ const DashboardApp = {
     const compareSalesDisp = isVal
       ? FMCGMath.formatCurrency(growth.compareSales, this.state.notation)
       : FMCGMath.formatVolume(growth.compareVol, 'MT');
+    const varianceVsLmtd = actualSales - (isVal ? growth.compareSales : growth.compareVol);
 
-    // Collection KPIs (BDT Value only per FMCG accounting rules)
-    const monthlyCollTarget = DASHBOARD_MOCK.companyTotals.monthlyCollTargetValue;
-    const mtdCollTarget = FMCGMath.getMtdTarget(monthlyCollTarget, daysElapsed, totalDays);
-    const actualColl = DASHBOARD_MOCK.companyTotals.actualCollectionValue;
-    const collAchPct = FMCGMath.getAchievementPct(actualColl, mtdCollTarget);
-    const collEfficiency = DASHBOARD_MOCK.companyTotals.collEfficiency;
-    const closingDue = DASHBOARD_MOCK.companyTotals.closingReceivables;
-    const totalOverdue = DASHBOARD_MOCK.companyTotals.overdue30Plus;
+    const txCount = DASHBOARD_MOCK.metadata?.txCount || 0;
+    const uniqueCusts = DASHBOARD_MOCK.metadata?.uniqueCustomers || DASHBOARD_MOCK.customers.length;
+    const inchargeGapsCount = typeof ERPModules !== 'undefined' ? ERPModules.getAllInchargeGapRows().length : (DASHBOARD_MOCK.gtFrozenRoster?.inchargeCount || 0);
 
     grid.innerHTML = `
-      <!-- Card 1: Sales Target & Actual MTD -->
+      <!-- Card 1: Weekly-Report-Aligned MTD Sales -->
       <div class="kpi-card kpi-sales">
         <div class="kpi-header">
           <span class="kpi-title">
-            MTD Sales Achievement
-            <span class="info-tooltip" title="Sales Ach % = (Actual MTD Sales / MTD Target) × 100 | Growth % = ((Present - Compare) / Compare) × 100">i</span>
+            MTD Sales (Weekly Report Aligned)
+            <span class="info-tooltip" title="Exact Poloxy Product Amount sum (${growth.window.presentShort}) | Ach % = Actual / Pro-rated MTD Target (${daysElapsed}/${totalDays} days)">i</span>
           </span>
           <div class="kpi-icon" aria-hidden="true">📦</div>
         </div>
@@ -892,7 +926,7 @@ const DashboardApp = {
           </span>
         </div>
         <div style="font-size:0.78rem; color:var(--text-muted); margin-bottom:0.2rem;">
-          MTD Target: <strong>${this.formatAmount(mtdSalesTarget, true)}</strong> (Budget: ${this.formatAmount(monthlySalesTarget, true)})
+          MTD Target: <strong>${this.formatAmount(mtdSalesTarget, true)}</strong> (Monthly: ${this.formatAmount(monthlySalesTarget, true)})
         </div>
         <div style="font-size:0.74rem; color:var(--text-dim); margin-bottom:0.35rem;">
           vs ${cmpLabel}: <strong>${compareSalesDisp}</strong>
@@ -908,67 +942,68 @@ const DashboardApp = {
         <div class="kpi-header">
           <span class="kpi-title">
             Required Daily Run Rate (RDRR)
-            <span class="info-tooltip" title="RDRR = (Monthly Budget - Current Sales) / Remaining ${remainingDays} Working Days">i</span>
+            <span class="info-tooltip" title="RDRR = (Monthly Budget - Actual MTD Sales) / Remaining ${remainingDays} Days">i</span>
           </span>
           <div class="kpi-icon" aria-hidden="true">⚡</div>
         </div>
         <div class="kpi-main-num" style="color:var(--color-amber);">
           ${this.formatAmount(FMCGMath.getRequiredDailyRunRate(monthlySalesTarget, actualSales, remainingDays), true)}
         </div>
-        <div style="font-size:0.8125rem; color:var(--text-muted); margin-bottom:0.4rem;">
-          Pace Target to reach monthly budget
+        <div style="font-size:0.78rem; color:var(--text-muted); margin-bottom:0.35rem;">
+          Remaining Target: <strong>${this.formatAmount(Math.max(0, monthlySalesTarget - actualSales), true)}</strong>
         </div>
         <div class="kpi-footer">
           <span>Remaining: <strong>${Math.max(0, totalDays - daysElapsed)} Days</strong></span>
-          <span class="badge badge-amber">Action Needed</span>
+          <span class="badge ${salesAchPct >= 95 ? 'badge-emerald' : 'badge-amber'}">${salesAchPct >= 95 ? 'On Track' : 'Push Needed'}</span>
         </div>
       </div>
 
-      <!-- Card 3: Collection Realization -->
+      <!-- Card 3: Live MTD Cash & Cheque Collection (Poloxy Receipt Approval 1) -->
       <div class="kpi-card kpi-coll">
         <div class="kpi-header">
           <span class="kpi-title">
-            MTD Cash & Cheque Realization
-            <span class="info-tooltip" title="Collection Ach % = (Actual MTD Collection / MTD Collection Target) × 100 | Growth vs ${growth.window.compareShort}">i</span>
+            MTD Cash &amp; Cheque Collection
+            <span class="info-tooltip" title="Live Poloxy ERP Receipt Approval 1 (5 Branches, Status=All, Rent &amp; Salary Refunds Excluded)">i</span>
           </span>
           <div class="kpi-icon" aria-hidden="true">💰</div>
         </div>
         <div style="display:flex; align-items:baseline; justify-content:space-between; gap:0.4rem; flex-wrap:wrap;">
-          <div class="kpi-main-num" style="color:var(--color-cyan);">${FMCGMath.formatCurrency(actualColl, this.state.notation)}</div>
-          <span class="growth-pill ${growth.collGrowthPct >= 0 ? 'growth-up' : 'growth-down'}" title="Compared against ${growth.window.compareShort}">
+          <div class="kpi-main-num" style="color:var(--color-cyan);">${FMCGMath.formatCurrency(DASHBOARD_MOCK.companyTotals.actualCollectionValue, this.state.notation)}</div>
+          <span class="growth-pill ${growth.collGrowthPct >= 0 ? 'growth-up' : 'growth-down'}" title="Collection vs ${growth.window.compareShort}">
             ${FMCGMath.formatPercent(growth.collGrowthPct, true)} ${growth.collGrowthPct >= 0 ? '▲' : '▼'}
           </span>
         </div>
         <div style="font-size:0.78rem; color:var(--text-muted); margin-bottom:0.2rem;">
-          MTD Target: <strong>${FMCGMath.formatCurrency(mtdCollTarget, this.state.notation)}</strong> (Budget: ${FMCGMath.formatCurrency(monthlyCollTarget, this.state.notation)})
+          vs ${cmpLabel}: <strong>${FMCGMath.formatCurrency(growth.compareColl, this.state.notation)}</strong> • Receipts: <strong>${(DASHBOARD_MOCK.metadata?.collReceiptCount || 0).toLocaleString()}</strong>
         </div>
-        <div style="font-size:0.74rem; color:var(--text-dim); margin-bottom:0.35rem;">
-          vs ${cmpLabel}: <strong>${FMCGMath.formatCurrency(growth.compareColl, this.state.notation)}</strong>
+        <div style="font-size:0.72rem; color:var(--text-dim); margin-bottom:0.35rem;">
+          5 Branches (Rent Excl: ${DASHBOARD_MOCK.metadata?.excludedCollCount || 0}${DASHBOARD_MOCK.metadata?.excludedCollVal ? ` • ${FMCGMath.formatCurrency(DASHBOARD_MOCK.metadata.excludedCollVal, this.state.notation)}` : ''})
         </div>
         <div class="kpi-footer">
-          <span>Ach: <strong class="badge ${collAchPct >= 95 ? 'badge-cyan' : 'badge-amber'}">${collAchPct.toFixed(1)}%</strong></span>
-          <span>Efficiency: <strong>${collEfficiency.toFixed(1)}%</strong></span>
+          <span>Efficiency: <strong class="badge ${DASHBOARD_MOCK.companyTotals.collEfficiency >= 90 ? 'badge-emerald' : 'badge-amber'}">${DASHBOARD_MOCK.companyTotals.collEfficiency.toFixed(1)}%</strong></span>
+          <button type="button" class="btn-action" style="height:22px; font-size:0.68rem; padding:0 0.45rem;" onclick="DashboardApp.switchTab('collections')">5 Branches →</button>
         </div>
       </div>
 
-      <!-- Card 4: Receivables & Overdue Exposure -->
+      <!-- Card 4: Live Closing Receivables (Poloxy dor — 5 Branches SUNDRY DEBTORS) -->
       <div class="kpi-card kpi-outstanding">
         <div class="kpi-header">
           <span class="kpi-title">
-            Closing Receivables (Dues)
-            <span class="info-tooltip" title="Closing Outstanding = Opening Due (Nov 1) + Current Sales - Actual Collection">i</span>
+            Closing Receivables (Poloxy Ledger)
+            <span class="info-tooltip" title="Live Poloxy ERP Receivable Balance (dor) across 5 Branches: Net Closing = Gross Due (DR) − Customer Advances (CR). Exact 0.00 variance vs SUNDRY DEBTORS.">i</span>
           </span>
-          <div class="kpi-icon" aria-hidden="true">⚠️</div>
+          <div class="kpi-icon" aria-hidden="true">🧾</div>
         </div>
-        <div class="kpi-main-num" style="color:var(--color-rose);">${FMCGMath.formatCurrency(closingDue, this.state.notation)}</div>
-        <div style="font-size:0.8125rem; color:var(--text-muted); margin-bottom:0.4rem;">
-          Overdue (>30d): <strong style="color:var(--color-rose);">${FMCGMath.formatCurrency(totalOverdue, this.state.notation)}</strong>
+        <div class="kpi-main-num" style="color:var(--color-rose);">${FMCGMath.formatCurrency(DASHBOARD_MOCK.companyTotals.closingReceivables, this.state.notation)}</div>
+        <div style="font-size:0.76rem; color:var(--text-muted); margin-bottom:0.2rem;">
+          Gross Due (DR): <strong>${FMCGMath.formatCurrency(DASHBOARD_MOCK.companyTotals.grossReceivablesDue || 0, this.state.notation)}</strong> • Adv (CR): <strong>${FMCGMath.formatCurrency(DASHBOARD_MOCK.companyTotals.customerAdvancesCr || 0, this.state.notation)}</strong>
+        </div>
+        <div style="font-size:0.72rem; color:var(--text-dim); margin-bottom:0.35rem;">
+          Prior Carryover (&gt;30d): <strong style="color:var(--color-rose);">${FMCGMath.formatCurrency(DASHBOARD_MOCK.companyTotals.overdue30Plus || 0, this.state.notation)}</strong> • Open: ${FMCGMath.formatCurrency(DASHBOARD_MOCK.companyTotals.openingReceivables || 0, this.state.notation)}
         </div>
         <div class="kpi-footer">
-          <span>Net Gap: <strong>+${FMCGMath.formatCurrency(DASHBOARD_MOCK.companyTotals.netCollectionGap, this.state.notation)}</strong></span>
-          <span class="badge ${totalOverdue > (closingDue * 0.12) ? 'badge-rose' : 'badge-amber'}">
-            ${((totalOverdue / closingDue) * 100).toFixed(1)}% Overdue
-          </span>
+          <span>Parties: <strong>${(DASHBOARD_MOCK.metadata?.receivablePartyCount || 0).toLocaleString()}</strong></span>
+          <button type="button" class="btn-action" style="height:22px; font-size:0.68rem; padding:0 0.45rem;" onclick="DashboardApp.switchTab('collections')">Receivables →</button>
         </div>
       </div>
     `;
@@ -985,10 +1020,13 @@ const DashboardApp = {
     const grid = document.getElementById('needsAttentionGrid');
     if (!grid) return;
 
-    // Find lagging channels, lagging persons, critical overdue accounts, and GT Frozen Incharge Gaps
+    // Find lagging channels, lagging persons, critical overdue accounts (from Live Poloxy Receivables dor!), and GT Frozen Incharge Gaps
     const laggingChannels = DASHBOARD_MOCK.channels.filter(ch => ch.salesAchPct < 90 || ch.riskLevel === 'High');
     const laggingPersons = DASHBOARD_MOCK.salespersons.filter(sp => sp.pace.status === 'behind' || sp.pace.status === 'critical');
-    const overdueAccounts = DASHBOARD_MOCK.customers.filter(c => c.overdue30 >= 3500000);
+    const overdueAccounts = (DASHBOARD_MOCK.receivables?.topParties || [])
+      .filter(p => (p.overdue30 || p.grossDue) > 0)
+      .sort((a, b) => (b.overdue30 || b.grossDue) - (a.overdue30 || a.grossDue))
+      .map(p => ({ name: p.name, overdue30: p.overdue30 > 0 ? p.overdue30 : p.grossDue }));
     const inchargeGaps = typeof ERPModules !== 'undefined' ? ERPModules.getAllInchargeGapRows() : [];
     const gtFrozenGaps = inchargeGaps.filter(g => g.channel === 'GT_FROZEN');
 
@@ -1454,6 +1492,100 @@ const DashboardApp = {
    */
   renderCollectionRecoveryTable() {
     this.renderChannelComparisonChart();
+
+    // Render 5-Branch Poloxy Receipt Approval 1 Table
+    const brBody = document.getElementById('branchCollectionBody');
+    const brFoot = document.getElementById('branchCollectionFoot');
+    const exclBadge = document.getElementById('branchCollExclBadge');
+    const exclBox = document.getElementById('branchCollExcludedBox');
+    const branches = DASHBOARD_MOCK.collections?.byBranch || [];
+    const exclList = DASHBOARD_MOCK.collections?.excludedEntries || [];
+    if (brBody && brFoot) {
+      brBody.innerHTML = branches.map(b => `
+        <tr>
+          <td style="font-weight:700;">${b.branchName}</td>
+          <td style="color:var(--color-emerald);">${FMCGMath.formatCurrency(b.salesMtd, this.state.notation)}</td>
+          <td style="font-weight:700; color:var(--color-cyan);">${FMCGMath.formatCurrency(b.mtdColl, this.state.notation)}</td>
+          <td>${FMCGMath.formatCurrency(b.lmtdColl, this.state.notation)}</td>
+          <td style="color:${b.collGrowthPct >= 0 ? 'var(--color-emerald)' : 'var(--color-rose)'}; font-weight:700;">
+            ${FMCGMath.formatPercent(b.collGrowthPct, true)}
+          </td>
+          <td><span class="badge ${b.collEfficiency >= 90 ? 'badge-emerald' : 'badge-amber'}">${b.collEfficiency.toFixed(1)}%</span></td>
+          <td>${b.receiptCount.toLocaleString()}</td>
+        </tr>
+      `).join('');
+      const tot = DASHBOARD_MOCK.companyTotals;
+      const totReceipts = branches.reduce((s, b) => s + (b.receiptCount || 0), 0);
+      brFoot.innerHTML = `
+        <tr>
+          <th>TOTAL (5 Branches)</th>
+          <th style="color:var(--color-emerald);">${FMCGMath.formatCurrency(tot.actualSalesValue, this.state.notation)}</th>
+          <th style="color:var(--color-cyan);">${FMCGMath.formatCurrency(tot.actualCollectionValue, this.state.notation)}</th>
+          <th>${FMCGMath.formatCurrency(tot.lmtdCollectionValue, this.state.notation)}</th>
+          <th style="color:${tot.collGrowthPct >= 0 ? 'var(--color-emerald)' : 'var(--color-rose)'};">${FMCGMath.formatPercent(tot.collGrowthPct, true)}</th>
+          <th><span class="badge ${tot.collEfficiency >= 90 ? 'badge-emerald' : 'badge-amber'}">${tot.collEfficiency.toFixed(1)}%</span></th>
+          <th>${totReceipts.toLocaleString()}</th>
+        </tr>
+      `;
+    }
+    if (exclBadge) {
+      exclBadge.textContent = `Rent/Non-Coll Excl: ${exclList.length} (${FMCGMath.formatCurrency(DASHBOARD_MOCK.metadata?.excludedCollVal || 0, this.state.notation)})`;
+    }
+    if (exclBox) {
+      if (exclList.length > 0) {
+        exclBox.style.display = 'block';
+        exclBox.innerHTML = `<strong>🛡️ Excluded Non-Collection / Rent Vouchers (${exclList.length}):</strong> ` +
+          exclList.map(e => `${e.date} • ${e.branch} • <em>${e.particular}</em> (<strong>${FMCGMath.formatCurrency(e.amount, this.state.notation)}</strong> — ${e.reason})`).join(' | ');
+      } else {
+        exclBox.style.display = 'none';
+      }
+    }
+
+    // Render 5-Branch Poloxy Receivable Balance (dor) Matrix & Top 15 Receivable Parties
+    const recBrBody = document.getElementById('branchReceivableBody');
+    const recBrFoot = document.getElementById('branchReceivableFoot');
+    const topRecBody = document.getElementById('topReceivablePartiesBody');
+    const recBranches = DASHBOARD_MOCK.receivables?.byBranch || [];
+    const topRecParties = DASHBOARD_MOCK.receivables?.topParties || [];
+    if (recBrBody && recBrFoot) {
+      recBrBody.innerHTML = recBranches.map(b => `
+        <tr>
+          <td style="font-weight:700;">${b.branchName}</td>
+          <td>${FMCGMath.formatCurrency(b.openingNet, this.state.notation)}</td>
+          <td style="font-weight:700; color:var(--color-rose);">${FMCGMath.formatCurrency(b.closingNet, this.state.notation)}</td>
+          <td style="font-weight:700;">${FMCGMath.formatCurrency(b.grossDue, this.state.notation)}</td>
+          <td style="color:var(--color-emerald);">${FMCGMath.formatCurrency(b.advanceCr, this.state.notation)}</td>
+          <td style="color:var(--color-amber); font-weight:700;">${FMCGMath.formatCurrency(b.overdue30, this.state.notation)}</td>
+          <td>${(b.partyCount || 0).toLocaleString()}</td>
+        </tr>
+      `).join('');
+      const tot = DASHBOARD_MOCK.companyTotals;
+      const totParties = recBranches.reduce((s, b) => s + (b.partyCount || 0), 0);
+      recBrFoot.innerHTML = `
+        <tr>
+          <th>TOTAL (SUNDRY DEBTORS)</th>
+          <th>${FMCGMath.formatCurrency(tot.openingReceivables, this.state.notation)}</th>
+          <th style="color:var(--color-rose);">${FMCGMath.formatCurrency(tot.closingReceivables, this.state.notation)}</th>
+          <th>${FMCGMath.formatCurrency(tot.grossReceivablesDue || 0, this.state.notation)}</th>
+          <th style="color:var(--color-emerald);">${FMCGMath.formatCurrency(tot.customerAdvancesCr || 0, this.state.notation)}</th>
+          <th style="color:var(--color-amber);">${FMCGMath.formatCurrency(tot.overdue30Plus || 0, this.state.notation)}</th>
+          <th>${totParties.toLocaleString()}</th>
+        </tr>
+      `;
+    }
+    if (topRecBody) {
+      topRecBody.innerHTML = topRecParties.slice(0, 15).map((p, i) => `
+        <tr>
+          <td><strong>#${i + 1}</strong></td>
+          <td style="font-weight:600;">${p.name}</td>
+          <td><span class="badge badge-blue">${p.branchName}</span></td>
+          <td style="font-size:0.75rem; color:var(--text-muted);">${p.group || p.channelName}</td>
+          <td>${FMCGMath.formatCurrency(p.opening, this.state.notation)}</td>
+          <td style="font-weight:700; color:var(--color-rose);">${FMCGMath.formatCurrency(p.grossDue, this.state.notation)}</td>
+          <td style="color:var(--color-amber); font-weight:600;">${FMCGMath.formatCurrency(p.overdue30, this.state.notation)}</td>
+        </tr>
+      `).join('');
+    }
 
     const tbody = document.getElementById('recoveryTableBody');
     const tfoot = document.getElementById('recoveryTableFoot');

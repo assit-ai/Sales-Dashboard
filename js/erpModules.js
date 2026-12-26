@@ -4,7 +4,7 @@
  */
 
 const ERPModules = {
-  STORAGE_KEY: 'paragon_sales_dashboard_erp_state_v2',
+  STORAGE_KEY: 'paragon_sales_dashboard_erp_state_v3',
 
   state: {
     inchargeChannel: 'ALL',
@@ -90,9 +90,9 @@ const ERPModules = {
           designation: idx < 6 ? 'RSM' : 'Manager',
           channel: sc.channel_code,
           region: sc.region,
-          phone: `01711-${String(200000 + idx * 137).slice(0, 6)}`,
+          phone: '',
           status: 'active',
-          is_demo: true,
+          is_demo: false,
         });
       }
     });
@@ -110,9 +110,9 @@ const ERPModules = {
             designation: 'Incharge',
             channel: m.top_channel,
             region: c.region || 'Dhaka',
-            phone: `01819-${String(300000 + incNames.size * 211).slice(0, 6)}`,
+            phone: '',
             status: 'active',
-            is_demo: true,
+            is_demo: false,
           });
         }
       });
@@ -128,108 +128,87 @@ const ERPModules = {
           designation: 'SR',
           channel: sr.channels[0] || 'GT_FROZEN',
           region: sr.region || 'Dhaka North',
-          phone: `01912-${String(400000 + idx * 179).slice(0, 6)}`,
+          phone: '',
           status: 'active',
-          is_demo: true,
+          is_demo: false,
         });
       }
     });
 
-    // Attach record_date & is_demo to customers
-    const demoDates = ['2026-11-01', '2026-11-04', '2026-11-08', '2026-11-12', '2026-11-14', '2026-12-12'];
-    const customers = JSON.parse(JSON.stringify(base.customers)).map((c, idx) => ({
+    // Real Party Master customers (ZERO fake demo flags)
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const curMonth = todayIso.slice(0, 7);
+    const customers = JSON.parse(JSON.stringify(base.customers)).map((c) => ({
       ...c,
-      record_date: c.flags?.new_customer ? '2026-12-12' : demoDates[idx % (demoDates.length - 1)],
-      is_demo: true,
+      record_date: todayIso,
+      is_demo: false,
     }));
 
-    // Attach record_date & is_demo to SR targets
-    const srTargets = JSON.parse(JSON.stringify(base.srTargetMatrix)).map((t) => ({
-      ...t,
-      record_date: `${t.month}-01`,
-      is_demo: true,
+    // Real Weekly-Report Official Category Targets (from Poloxy Weekly-Aligned Engine — ZERO demo data)
+    const wa = (typeof window !== 'undefined' && window.POLOXY_LIVE_STATE?.weeklyAligned) ? window.POLOXY_LIVE_STATE.weeklyAligned : null;
+    const categoryTargets = (wa?.categories || []).map((cat, idx) => ({
+      id: idx + 1,
+      category_code: cat.id.toUpperCase(),
+      category_name: cat.name,
+      channel_id: 'ALL',
+      month: curMonth,
+      target_amount: Math.round(cat.monthlyTargetVal || 0),
+      actual_amount: Math.round(cat.mtdVal || 0),
+      target_volume_mt: Number((cat.mtdVolMT || 0).toFixed(1)),
+      record_date: `${curMonth}-01`,
+      is_demo: false,
     }));
 
-    // Build Product Category-wise Demo Targets
-    const categoryTargets = (base.categories || []).map((cat, idx) => {
-      const targetVal = 4500000 + idx * 950000;
-      const achRatio = [1.06, 0.94, 0.78, 1.02, 0.88, 0.57, 1.11, 0.91, 0.84, 1.04, 0.73, 0.96, 1.08, 0.68][idx % 14];
-      return {
-        id: idx + 1,
-        category_code: cat.code,
-        category_name: cat.name,
-        channel_id: cat.channel_id,
-        month: '2026-11',
-        target_amount: targetVal,
-        actual_amount: Math.round(targetVal * achRatio),
-        target_volume_mt: Number((targetVal / 260000).toFixed(1)),
-        record_date: '2026-11-01',
-        is_demo: true,
-      };
-    });
+    // Real Poloxy Channel Sales & Targets (ZERO demo data)
+    const channelTargets = (wa?.channels || []).map((ch, idx) => ({
+      id: idx + 1,
+      channel_code: ch.id.toUpperCase(),
+      channel_name: ch.name,
+      parent_channel: 'Poloxy Live',
+      month: curMonth,
+      sales_target: Math.round(ch.monthlyTargetVal || 0),
+      actual_sales: Math.round(ch.mtdVal || 0),
+      collection_target: 0,
+      actual_collection: 0,
+      volume_target_mt: Number((ch.volMT || 0).toFixed(1)),
+      record_date: `${curMonth}-01`,
+      is_demo: false,
+    }));
 
-    // Build Channel-wise Demo Targets (all 9 channels)
-    const channelTargets = flatChannels.map((ch, idx) => {
-      const salesTarget = ch.parent ? 18000000 + idx * 2500000 : 48000000 + idx * 14000000;
-      const collTarget = Math.round(salesTarget * 0.92);
-      const ratio = [1.03, 0.76, 1.05, 0.96, 0.99, 0.88, 0.72, 1.04, 0.58][idx % 9];
-      return {
+    // Real Dated Sales Logs directly from Poloxy Daily Series (ZERO demo data)
+    const datedSalesLogs = (wa?.dailySeries || [])
+      .filter((d) => d.salesValue !== null && d.salesValue > 0)
+      .map((d, idx) => ({
         id: idx + 1,
-        channel_code: ch.code,
-        channel_name: ch.name,
-        parent_channel: ch.parent || 'Top-Level',
-        month: '2026-11',
-        sales_target: salesTarget,
-        actual_sales: Math.round(salesTarget * ratio),
-        collection_target: collTarget,
-        actual_collection: Math.round(collTarget * (ratio - 0.03)),
-        volume_target_mt: Number((salesTarget / 280000).toFixed(1)),
-        record_date: '2026-11-01',
-        is_demo: true,
-      };
-    });
-
-    // Build Realistic Dated Sales & Collection Demo Entries (for Super Admin Single-Date / Date-Range Clear!)
-    const datedSalesLogs = [];
-    const chSample = ['GT_FROZEN', 'GT_TEA', 'KA', 'MT_FROZEN', 'MT_DAIRY', 'MT_DRY_FOOD'];
-    for (let day = 1; day <= 14; day++) {
-      const d = `2026-11-${String(day).padStart(2, '0')}`;
-      datedSalesLogs.push({
-        id: day,
-        record_date: d,
-        channel: chSample[day % chSample.length],
-        sales_bdt: 24500000 + day * 420000,
-        collection_bdt: 22100000 + day * 380000,
-        orders_count: 145 + day * 7,
-        is_demo: true,
-      });
-    }
-    datedSalesLogs.push(
-      { id: 15, record_date: '2026-12-12', channel: 'GT_FROZEN', sales_bdt: 18400000, collection_bdt: 16200000, orders_count: 118, is_demo: true },
-      { id: 16, record_date: '2026-12-15', channel: 'MT_DAIRY', sales_bdt: 14900000, collection_bdt: 13800000, orders_count: 96, is_demo: true }
-    );
+        record_date: d.dateIso,
+        channel: 'ALL',
+        sales_bdt: Math.round(d.salesValue),
+        collection_bdt: 0,
+        orders_count: 0,
+        is_demo: false,
+      }));
 
     return {
-      channels: flatChannels,
-      categories: JSON.parse(JSON.stringify(base.categories)).map((c) => ({ ...c, is_demo: true })),
-      skus: JSON.parse(JSON.stringify(base.skus)).map((k) => ({ ...k, unit_price: 220, is_demo: true })),
-      salesCenters: JSON.parse(JSON.stringify(base.salesCenters)).map((s) => ({ ...s, is_demo: true })),
+      channels: flatChannels.map((c) => ({ ...c, is_demo: false })),
+      categories: JSON.parse(JSON.stringify(base.categories)).map((c) => ({ ...c, is_demo: false })),
+      skus: JSON.parse(JSON.stringify(base.skus)).map((k) => ({ ...k, unit_price: 0, is_demo: false })),
+      salesCenters: JSON.parse(JSON.stringify(base.salesCenters)).map((s) => ({ ...s, is_demo: false })),
       employees,
       customers,
-      suggestions: JSON.parse(JSON.stringify(base.suggestions)).map((s) => ({ ...s, is_demo: true })),
-      srTargets,
+      suggestions: [],
+      srTargets: [],
       categoryTargets,
       channelTargets,
       datedSalesLogs,
       auditLog: [
         {
-          timestamp: '2026-12-12 11:50',
-          action: 'demo_seed',
-          customer: 'Party Master Sync',
+          timestamp: (typeof window !== 'undefined' && window.POLOXY_LIVE_STATE?.lastSyncAt) || todayIso,
+          action: 'live_sync',
+          customer: 'Poloxy ERP + Party Master',
           channel: 'ALL',
-          previous: '0',
-          assigned_sr: '810 customers',
-          reason: 'Initial demo & Party Master dataset loaded',
+          previous: 'Demo Cleared',
+          assigned_sr: `${wa?.total?.txCount || 0} live lines`,
+          reason: 'Demo data cleared; aligned to Weekly Sales Report MTD',
           by_role: 'super_admin',
         },
       ],

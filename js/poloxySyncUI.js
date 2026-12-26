@@ -291,11 +291,22 @@ const PoloxySyncUI = {
       }
     }
 
+    if (payload.weeklyAligned) {
+      window.POLOXY_LIVE_STATE = { ...(window.POLOXY_LIVE_STATE || {}), ...payload };
+      if (typeof buildDashboardData === 'function') {
+        DASHBOARD_MOCK = buildDashboardData(typeof DashboardApp !== 'undefined' ? DashboardApp.state.selectedDepot : 'all');
+      }
+    }
+
     this.persistLocalState();
     this.renderBellAndPanel();
     this.renderSyncModal();
-    if (typeof DashboardApp !== 'undefined' && DashboardApp.renderComparisonAndSyncStrip) {
-      DashboardApp.renderComparisonAndSyncStrip();
+    if (typeof DashboardApp !== 'undefined') {
+      if (payload.weeklyAligned && DashboardApp.refreshAll) {
+        DashboardApp.refreshAll();
+      } else if (DashboardApp.renderComparisonAndSyncStrip) {
+        DashboardApp.renderComparisonAndSyncStrip();
+      }
     }
 
     if (showToastOnNew && payload.lastSyncAt && payload.lastSyncAt !== prevSync && typeof DashboardApp !== 'undefined') {

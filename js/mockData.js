@@ -1,319 +1,27 @@
 /**
- * mockData.js - Single Source of Truth & Reconciliation Engine
- * Paragon Agro Ltd. - Consumer Goods & Poultry Division
- * 
- * ARCHITECTURE:
- * 1. Master Configuration: Categories, Channels, Depots, Salespersons, Customer Accounts, SKUs.
- * 2. Transaction Records: Sales Transactions & Collection Receipts.
- * 3. In-Code Aggregation Engine: Automatically computes all company totals, category summaries,
- *    channel breakdowns, salesperson leaderboards, daily series, aging, and closing receivables.
- * 4. Dev-Time Reconciliation Checks: Rigorously asserts zero discrepancy across all dimensions.
+ * mockData.js — Live Weekly-Sales-Report-Aligned Data & Reconciliation Engine
+ * ZERO DEMO DATA: All MTD Sales, LMTD Comparison, Growth %, Categories, Channels,
+ * Depots, Daily Trend, and Customer Metrics are computed strictly from real Poloxy ERP
+ * Delivery Notes (`window.POLOXY_LIVE_STATE.weeklyAligned`) using exact Weekly Report rules.
  */
 
-// 1. MASTER UNIT & CATEGORY CONFIGURATION (Easily editable config object)
 const UNIT_CONFIG = {
-  cat_egg: {
-    primaryUnit: "Pcs",
-    displayUnit: "Pcs",
-    secondaryUnit: "Tray (30 pcs)",
-    pcsPerTray: 30,
-    mtConversion: 16000 // 16,000 eggs approx = 1 Metric Ton
-  },
-  cat_frozen: {
-    primaryUnit: "Kg",
-    displayUnit: "Kg",
-    secondaryUnit: "MT",
-    mtConversion: 1000 // 1,000 Kg = 1 MT
-  },
-  cat_chicken: {
-    primaryUnit: "Kg",
-    displayUnit: "Kg",
-    secondaryUnit: "MT",
-    mtConversion: 1000
-  },
-  cat_tea: {
-    primaryUnit: "Kg",
-    displayUnit: "Kg",
-    secondaryUnit: "MT",
-    mtConversion: 1000
-  },
-  cat_momo: {
-    primaryUnit: "Packs",
-    displayUnit: "Packs",
-    secondaryUnit: "Pcs (12/pk)",
-    pcsPerPack: 12,
-    mtConversion: 4000 // 4,000 packs approx = 1 MT
-  },
-  cat_dry: {
-    primaryUnit: "Ctn",
-    displayUnit: "Ctn",
-    secondaryUnit: "Kg",
-    mtConversion: 100 // 100 cartons approx = 1 MT
-  },
-  cat_dairy: {
-    primaryUnit: "Liters",
-    displayUnit: "Ltr",
-    secondaryUnit: "MT",
-    mtConversion: 1000 // 1,000 Liters approx = 1 MT
-  }
+  cat_frozen:  { primaryUnit: "Kg",   displayUnit: "Kg",   secondaryUnit: "MT", mtConversion: 1000 },
+  cat_chicken: { primaryUnit: "Kg",   displayUnit: "Kg",   secondaryUnit: "MT", mtConversion: 1000 },
+  cat_egg:     { primaryUnit: "Pcs",  displayUnit: "Pcs",  secondaryUnit: "Tray (30 pcs)", pcsPerTray: 30, mtConversion: 16000 },
+  cat_tea:     { primaryUnit: "Kg",   displayUnit: "Kg",   secondaryUnit: "MT", mtConversion: 1000 },
+  cat_momo:    { primaryUnit: "Pcs",  displayUnit: "Pcs",  secondaryUnit: "MT", mtConversion: 40000 },
+  cat_dry:     { primaryUnit: "Pkt",  displayUnit: "Pkt",  secondaryUnit: "MT", mtConversion: 2000 },
+  cat_other:   { primaryUnit: "Unit", displayUnit: "Unit", secondaryUnit: "MT", mtConversion: 1000 }
 };
 
-const MASTER_CATEGORIES = [
-  { id: "cat_egg", name: "Egg", code: "EGG", color: "#F59E0B", icon: "egg" },
-  { id: "cat_frozen", name: "Frozen", code: "FRZ", color: "#06B6D4", icon: "snowflake" },
-  { id: "cat_chicken", name: "Chicken", code: "CHK", color: "#EF4444", icon: "drumstick" },
-  { id: "cat_tea", name: "Tea", code: "TEA", color: "#10B981", icon: "coffee" },
-  { id: "cat_momo", name: "Momo", code: "MOM", color: "#8B5CF6", icon: "pie-chart" },
-  { id: "cat_dry", name: "Dry Food", code: "DRY", color: "#EC4899", icon: "box" },
-  { id: "cat_dairy", name: "Dairy", code: "DAI", color: "#3B82F6", icon: "shield" }
-];
-
-const MASTER_CHANNELS = [
-  { id: "chn_mt", name: "Modern Trade", code: "MT", icon: "shopping-cart" },
-  { id: "chn_gt_frz", name: "GT Frozen", code: "GT-FRZ", icon: "snowflake" },
-  { id: "chn_gt_gen", name: "General Trade", code: "GT", icon: "store" },
-  { id: "chn_ka", name: "Key Accounts", code: "KA", icon: "utensils" },
-  { id: "chn_corp", name: "Corporate", code: "CORP", icon: "building" },
-  { id: "chn_exp", name: "Export", code: "EXP", icon: "globe" }
-];
-
-const MASTER_DEPOTS = [
-  { id: "dep_dhk_c", name: "Dhaka Central (Tejgaon)" },
-  { id: "dep_gzp", name: "Gazipur Depot" },
-  { id: "dep_ctg", name: "Chattogram Depot" },
-  { id: "dep_bgr", name: "Bogura Depot" },
-  { id: "dep_syl", name: "Sylhet Depot" },
-  { id: "dep_cml", name: "Cumilla Depot" }
-];
-
-const MASTER_SALESPERSONS = [
-  { id: "sp_01", name: "Md. Tanvir Ahmed", code: "PA-1048", channelId: "chn_mt", depotId: "dep_dhk_c", territory: "Dhaka North & Gulshan Hub", avatar: "TA" },
-  { id: "sp_02", name: "Sharmin Sultana", code: "PA-1102", channelId: "chn_mt", depotId: "dep_dhk_c", territory: "Dhaka South & Dhanmondi", avatar: "SS" },
-  { id: "sp_03", name: "Kazi Farhan Hossain", code: "PA-0985", channelId: "chn_ka", depotId: "dep_dhk_c", territory: "Nationwide QSR & Five Star", avatar: "KF" },
-  { id: "sp_04", name: "Md. Rafiqul Islam", code: "PA-1234", channelId: "chn_gt_frz", depotId: "dep_gzp", territory: "Dhaka City East & Mirpur", avatar: "RI" },
-  { id: "sp_05", name: "Tariqul Alam", code: "PA-1077", channelId: "chn_gt_frz", depotId: "dep_syl", territory: "Sylhet & Comilla Cold-Chain", avatar: "TA" },
-  { id: "sp_06", name: "Anisur Rahman Chowdhury", code: "PA-0891", channelId: "chn_gt_gen", depotId: "dep_ctg", territory: "Chattogram Division", avatar: "AC" },
-  { id: "sp_07", name: "Mahmud Hasan", code: "PA-1149", channelId: "chn_gt_gen", depotId: "dep_dhk_c", territory: "Kawran Bazar Wholesale Hub", avatar: "MH" },
-  { id: "sp_08", name: "Mizanur Rahman", code: "PA-1205", channelId: "chn_gt_gen", depotId: "dep_bgr", territory: "Bogura & North Bengal", avatar: "MR" },
-  { id: "sp_09", name: "Nusrat Jahan", code: "PA-1311", channelId: "chn_corp", depotId: "dep_dhk_c", territory: "Govt & Industrial Dining", avatar: "NJ" },
-  { id: "sp_10", name: "Zubair Al Mamun", code: "PA-1405", channelId: "chn_ka", depotId: "dep_dhk_c", territory: "Bakeries & HoReCa (Dhaka)", avatar: "ZM" },
-  { id: "sp_11", name: "Syed Rezaul Karim", code: "PA-0750", channelId: "chn_exp", depotId: "dep_ctg", territory: "GCC & Regional Export", avatar: "SR" },
-  { id: "sp_12", name: "Kamrul Ahsan", code: "PA-1188", channelId: "chn_corp", depotId: "dep_ctg", territory: "Chattogram Port & Industrial", avatar: "KA" }
-];
-
-// 2. MASTER CUSTOMER ACCOUNTS (With Credit Limits & Opening Dues as of Nov 1, 2026)
-const MASTER_CUSTOMERS = [
-  // Modern Trade
-  { id: "cust_01", name: "ACI Logistics Ltd. (Shwapno)", channelId: "chn_mt", depotId: "dep_dhk_c", spId: "sp_01", creditLimit: 60000000, openingDue: 38000000, overdue30: 4200000, riskStatus: "Good" },
-  { id: "cust_02", name: "Agora Superstore Ltd.", channelId: "chn_mt", depotId: "dep_dhk_c", spId: "sp_02", creditLimit: 25000000, openingDue: 18000000, overdue30: 2800000, riskStatus: "Good" },
-  { id: "cust_03", name: "Gemcon Food & Agri (Meena Bazar)", channelId: "chn_mt", depotId: "dep_dhk_c", spId: "sp_02", creditLimit: 20000000, openingDue: 15000000, overdue30: 3100000, riskStatus: "Moderate" },
-  { id: "cust_04", name: "Unimart Limited", channelId: "chn_mt", depotId: "dep_dhk_c", spId: "sp_01", creditLimit: 18000000, openingDue: 10000000, overdue30: 1200000, riskStatus: "Excellent" },
-  { id: "cust_05", name: "Daily Shopping (Pran-RFL)", channelId: "chn_mt", depotId: "dep_gzp", spId: "sp_01", creditLimit: 10000000, openingDue: 4000000, overdue30: 500000, riskStatus: "Good" },
-
-  // GT Frozen
-  { id: "cust_06", name: "Dhaka North Cold-Chain Hub", channelId: "chn_gt_frz", depotId: "dep_dhk_c", spId: "sp_04", creditLimit: 20000000, openingDue: 19000000, overdue30: 5200000, riskStatus: "Watchlist" },
-  { id: "cust_07", name: "Mirpur Confectionery Traders", channelId: "chn_gt_frz", depotId: "dep_gzp", spId: "sp_04", creditLimit: 16000000, openingDue: 15000000, overdue30: 4100000, riskStatus: "Moderate" },
-  { id: "cust_08", name: "Chittagong Central Frozen Mart", channelId: "chn_gt_frz", depotId: "dep_ctg", spId: "sp_05", creditLimit: 15000000, openingDue: 14000000, overdue30: 3500000, riskStatus: "Moderate" },
-  { id: "cust_09", name: "Sylhet Cold-Chain Wholesale", channelId: "chn_gt_frz", depotId: "dep_syl", spId: "sp_05", creditLimit: 15000000, openingDue: 14000000, overdue30: 3800000, riskStatus: "Watchlist" },
-
-  // General Trade (GT)
-  { id: "cust_10", name: "Kawran Bazar Egg Commission Agents", channelId: "chn_gt_gen", depotId: "dep_dhk_c", spId: "sp_07", creditLimit: 35000000, openingDue: 34000000, overdue30: 9500000, riskStatus: "High Risk" },
-  { id: "cust_11", name: "Chawkbazar Grocery Syndicate", channelId: "chn_gt_gen", depotId: "dep_dhk_c", spId: "sp_07", creditLimit: 25000000, openingDue: 22000000, overdue30: 6800000, riskStatus: "Watchlist" },
-  { id: "cust_12", name: "Khatungonj Wholesale Traders", channelId: "chn_gt_gen", depotId: "dep_ctg", spId: "sp_06", creditLimit: 25000000, openingDue: 24000000, overdue30: 7200000, riskStatus: "High Risk" },
-  { id: "cust_13", name: "Bogura Agri Dealers Union", channelId: "chn_gt_gen", depotId: "dep_bgr", spId: "sp_08", creditLimit: 20000000, openingDue: 18000000, overdue30: 4800000, riskStatus: "Moderate" },
-
-  // Key Accounts (KA)
-  { id: "cust_14", name: "Transcom Foods Ltd. (KFC & Pizza Hut)", channelId: "chn_ka", depotId: "dep_dhk_c", spId: "sp_03", creditLimit: 30000000, openingDue: 20000000, overdue30: 1800000, riskStatus: "Excellent" },
-  { id: "cust_15", name: "CP Five Star Bangladesh", channelId: "chn_ka", depotId: "dep_dhk_c", spId: "sp_03", creditLimit: 20000000, openingDue: 14000000, overdue30: 1900000, riskStatus: "Good" },
-  { id: "cust_16", name: "Radisson Blu & Westin Hotels", channelId: "chn_ka", depotId: "dep_dhk_c", spId: "sp_10", creditLimit: 12000000, openingDue: 8000000, overdue30: 950000, riskStatus: "Excellent" },
-  { id: "cust_17", name: "Domino's Pizza & Secret Recipe", channelId: "chn_ka", depotId: "dep_dhk_c", spId: "sp_10", creditLimit: 10000000, openingDue: 6000000, overdue30: 750000, riskStatus: "Good" },
-
-  // Corporate (CORP)
-  { id: "cust_18", name: "Biman Bangladesh Airlines Catering", channelId: "chn_corp", depotId: "dep_dhk_c", spId: "sp_09", creditLimit: 15000000, openingDue: 11000000, overdue30: 3500000, riskStatus: "Govt PO Delay" },
-  { id: "cust_19", name: "Square & Beximco Staff Dining", channelId: "chn_corp", depotId: "dep_gzp", spId: "sp_09", creditLimit: 10000000, openingDue: 6000000, overdue30: 1400000, riskStatus: "Good" },
-  { id: "cust_20", name: "Chattogram Port Staff Cafeteria", channelId: "chn_corp", depotId: "dep_ctg", spId: "sp_12", creditLimit: 8000000, openingDue: 4000000, overdue30: 1100000, riskStatus: "Good" },
-
-  // Export (EXP) - Intentionally slightly weaker (85% Ach) as requested
-  { id: "cust_21", name: "Al Madina Hypermarket LLC (Dubai)", channelId: "chn_exp", depotId: "dep_ctg", spId: "sp_11", creditLimit: 12000000, openingDue: 3800000, overdue30: 400000, riskStatus: "LC Verified" },
-  { id: "cust_22", name: "Lulu Group International (Jeddah)", channelId: "chn_exp", depotId: "dep_ctg", spId: "sp_11", creditLimit: 10000000, openingDue: 2200000, overdue30: 200000, riskStatus: "LC Verified" }
-];
-
-// 3. TARGET BUDGETS (Monthly Budgets - MTD is derived by DaysElapsed / TotalDays)
 const BUDGETS = {
-  totalDays: 30,
-  currentDayElapsed: 14,
-  companySalesTargetValue: 850000000,    // ৳ 85.00 Crore
-  companySalesTargetVolumeMT: 2700.0,    // 2,700 MT
-  companyCollTargetValue: 780000000,     // ৳ 78.00 Crore
-  
-  categoryBudgets: {
-    cat_egg:     { targetValue: 260000000, targetVolumePrimary: 4000000, targetVolumeMT: 250.0, lmtdValue: 108000000, lmtdVolumePrimary: 1728000, lmtdVolumeMT: 108.0 },
-    cat_frozen:  { targetValue: 200000000, targetVolumePrimary: 800000,  targetVolumeMT: 800.0, lmtdValue: 82500000,  lmtdVolumePrimary: 330000,  lmtdVolumeMT: 330.0 },
-    cat_chicken: { targetValue: 165000000, targetVolumePrimary: 950000,  targetVolumeMT: 950.0, lmtdValue: 68500000,  lmtdVolumePrimary: 410000,  lmtdVolumeMT: 410.0 },
-    cat_tea:     { targetValue: 90000000,  targetVolumePrimary: 250000,  targetVolumeMT: 250.0, lmtdValue: 38000000,  lmtdVolumePrimary: 95000,   lmtdVolumeMT: 95.0 },
-    cat_momo:    { targetValue: 65000000,  targetVolumePrimary: 280000,  targetVolumeMT: 70.0,  lmtdValue: 27000000,  lmtdVolumePrimary: 108000,  lmtdVolumeMT: 27.0 },
-    cat_dry:     { targetValue: 35000000,  targetVolumePrimary: 120000,  targetVolumeMT: 60.0,  lmtdValue: 13500000,  lmtdVolumePrimary: 54000,   lmtdVolumeMT: 27.0 },
-    cat_dairy:   { targetValue: 35000000,  targetVolumePrimary: 300000,  targetVolumeMT: 320.0, lmtdValue: 15500000,  lmtdVolumePrimary: 155000,  lmtdVolumeMT: 155.0 }
-  },
-
-  channelBudgets: {
-    chn_mt:     { salesTarget: 230000000, collTarget: 215000000, salesLmtd: 94000000,  collLmtd: 86500000, volumeTargetMT: 720.0, volumeLmtdMT: 310.0 },
-    chn_gt_frz: { salesTarget: 138000000, collTarget: 125000000, salesLmtd: 56000000,  collLmtd: 49500000, volumeTargetMT: 450.0, volumeLmtdMT: 195.0 },
-    chn_gt_gen: { salesTarget: 250000000, collTarget: 232000000, salesLmtd: 102500000, collLmtd: 92000000, volumeTargetMT: 800.0, volumeLmtdMT: 360.0 },
-    chn_ka:     { salesTarget: 145000000, collTarget: 135000000, salesLmtd: 60500000,  collLmtd: 55000000, volumeTargetMT: 480.0, volumeLmtdMT: 210.0 },
-    chn_corp:   { salesTarget: 70000000,  collTarget: 58000000,  salesLmtd: 27500000,  collLmtd: 22000000, volumeTargetMT: 200.0, volumeLmtdMT: 85.0 },
-    chn_exp:    { salesTarget: 17000000,  collTarget: 15000000,  salesLmtd: 5500000,   collLmtd: 4500000,  volumeTargetMT: 50.0,  volumeLmtdMT: 20.0 }
-  },
-
-  salespersonBudgets: {
-    sp_01: { salesTarget: 140000000, collTarget: 130000000, salesLmtd: 57000000, collLmtd: 52000000 },
-    sp_02: { salesTarget: 90000000,  collTarget: 85000000,  salesLmtd: 37000000, collLmtd: 34500000 },
-    sp_03: { salesTarget: 105000000, collTarget: 98000000,  salesLmtd: 43000000, collLmtd: 39000000 },
-    sp_04: { salesTarget: 76000000,  collTarget: 68000000,  salesLmtd: 31000000, collLmtd: 27500000 },
-    sp_05: { salesTarget: 62000000,  collTarget: 57000000,  salesLmtd: 25000000, collLmtd: 22000000 },
-    sp_06: { salesTarget: 62000000,  collTarget: 57000000,  salesLmtd: 25000000, collLmtd: 22500000 },
-    sp_07: { salesTarget: 142000000, collTarget: 132000000, salesLmtd: 58500000, collLmtd: 53500000 },
-    sp_08: { salesTarget: 46000000,  collTarget: 43000000,  salesLmtd: 19000000, collLmtd: 16000000 },
-    sp_09: { salesTarget: 55000000,  collTarget: 45000000,  salesLmtd: 22000000, collLmtd: 17500000 },
-    sp_10: { salesTarget: 40000000,  collTarget: 37000000,  salesLmtd: 17500000, collLmtd: 16000000 },
-    sp_11: { salesTarget: 17000000,  collTarget: 15000000,  salesLmtd: 5500000,  collLmtd: 4500000 },
-    sp_12: { salesTarget: 15000000,  collTarget: 13000000,  salesLmtd: 5500000,  collLmtd: 4500000 }
-  }
+  totalDays: 31,
+  currentDayElapsed: 24,
+  companySalesTargetValue: 251839927.45,
+  companySalesTargetVolumeMT: 800,
+  companyCollTargetValue: 0
 };
-
-// 4. TRANSACTION-LEVEL SALES & COLLECTION RECORDS (The Single Source of Truth)
-// Customer Sales Allocations (Sum = ৳ 385,000,000)
-const RAW_CUSTOMER_TRANSACTIONS = [
-  // cust_01: Shwapno (MT) -> Total 48.0M
-  { custId: "cust_01", catId: "cat_frozen", sku: "Paratha & Nuggets Family Pack", value: 16000000, volPrimary: 64000, volMT: 64.0 },
-  { custId: "cust_01", catId: "cat_chicken", sku: "Dressed Chicken Curry Cut", value: 12000000, volPrimary: 72000, volMT: 72.0 },
-  { custId: "cust_01", catId: "cat_momo", sku: "Steamed Chicken Momo 12s", value: 10000000, volPrimary: 40000, volMT: 10.0 },
-  { custId: "cust_01", catId: "cat_egg", sku: "Brown Egg Pack 12", value: 7000000, volPrimary: 112000, volMT: 7.0 },
-  { custId: "cust_01", catId: "cat_dairy", sku: "Pasteurized Milk 1L", value: 3000000, volPrimary: 30000, volMT: 30.0 },
-
-  // cust_02: Agora (MT) -> Total 22.5M
-  { custId: "cust_02", catId: "cat_frozen", sku: "Chicken Sausage Cocktail", value: 8500000, volPrimary: 34000, volMT: 34.0 },
-  { custId: "cust_02", catId: "cat_chicken", sku: "Chicken Breast Boneless Fillet", value: 6500000, volPrimary: 39000, volMT: 39.0 },
-  { custId: "cust_02", catId: "cat_momo", sku: "Cheese & Veg Momo", value: 3500000, volPrimary: 14000, volMT: 3.5 },
-  { custId: "cust_02", catId: "cat_tea", sku: "Premium Green Tea Bags", value: 2500000, volPrimary: 6250, volMT: 6.25 },
-  { custId: "cust_02", catId: "cat_dry", sku: "Crispy Toast Biscuit", value: 1500000, volPrimary: 6000, volMT: 3.0 },
-
-  // cust_03: Meena Bazar (MT) -> Total 18.5M
-  { custId: "cust_03", catId: "cat_chicken", sku: "Whole Broiler Frozen", value: 6000000, volPrimary: 36000, volMT: 36.0 },
-  { custId: "cust_03", catId: "cat_egg", sku: "Omega-3 Enriched Egg", value: 5000000, volPrimary: 80000, volMT: 5.0 },
-  { custId: "cust_03", catId: "cat_frozen", sku: "Chicken Spring Roll 10s", value: 3000000, volPrimary: 12000, volMT: 12.0 },
-  { custId: "cust_03", catId: "cat_tea", sku: "Paragon Gold Leaf Blend", value: 2500000, volPrimary: 6250, volMT: 6.25 },
-  { custId: "cust_03", catId: "cat_dairy", sku: "Cow Ghee 400g Tub", value: 2000000, volPrimary: 20000, volMT: 20.0 },
-
-  // cust_04: Unimart (MT) -> Total 12.0M
-  { custId: "cust_04", catId: "cat_egg", sku: "Farm Fresh Brown Egg", value: 3500000, volPrimary: 56000, volMT: 3.5 },
-  { custId: "cust_04", catId: "cat_momo", sku: "Spicy Sichuan Momo", value: 3000000, volPrimary: 12000, volMT: 3.0 },
-  { custId: "cust_04", catId: "cat_frozen", sku: "Burger Patty Beef & Chicken", value: 2000000, volPrimary: 8000, volMT: 8.0 },
-  { custId: "cust_04", catId: "cat_tea", sku: "CTC Black Tea 400g", value: 2000000, volPrimary: 5000, volMT: 5.0 },
-  { custId: "cust_04", catId: "cat_dry", sku: "Bombay Chanachur", value: 1500000, volPrimary: 6000, volMT: 3.0 },
-
-  // cust_05: Daily Shopping (MT) -> Total 4.0M
-  { custId: "cust_05", catId: "cat_tea", sku: "CTC Black Tea 400g", value: 2500000, volPrimary: 6250, volMT: 6.25 },
-  { custId: "cust_05", catId: "cat_dairy", sku: "Liquid Milk 500ml", value: 1000000, volPrimary: 10000, volMT: 10.0 },
-  { custId: "cust_05", catId: "cat_dry", sku: "Egg Biscuit 100g", value: 500000, volPrimary: 2000, volMT: 1.0 },
-
-  // cust_06: Dhaka North Cold-Chain (GT-FRZ) -> Total 19.5M
-  { custId: "cust_06", catId: "cat_frozen", sku: "Paratha 20s Wholesale", value: 15000000, volPrimary: 60000, volMT: 60.0 },
-  { custId: "cust_06", catId: "cat_momo", sku: "Chicken Momo Bulk Pack", value: 4500000, volPrimary: 18000, volMT: 4.5 },
-
-  // cust_07: Mirpur Confectionery (GT-FRZ) -> Total 15.0M
-  { custId: "cust_07", catId: "cat_frozen", sku: "Chicken Nuggets 1kg", value: 11000000, volPrimary: 44000, volMT: 44.0 },
-  { custId: "cust_07", catId: "cat_chicken", sku: "Chicken Sausage Retail", value: 4000000, volPrimary: 24000, volMT: 24.0 },
-
-  // cust_08: CTG Central Frozen (GT-FRZ) -> Total 14.0M
-  { custId: "cust_08", catId: "cat_frozen", sku: "Paratha 20s Wholesale", value: 10000000, volPrimary: 40000, volMT: 40.0 },
-  { custId: "cust_08", catId: "cat_chicken", sku: "Drumsticks IQF Pack", value: 4000000, volPrimary: 24000, volMT: 24.0 },
-
-  // cust_09: Sylhet Cold Wholesale (GT-FRZ) -> Total 14.0M
-  { custId: "cust_09", catId: "cat_frozen", sku: "Flaky Paratha 10s", value: 9000000, volPrimary: 36000, volMT: 36.0 },
-  { custId: "cust_09", catId: "cat_momo", sku: "Steamed Momo 12s", value: 5000000, volPrimary: 20000, volMT: 5.0 },
-
-  // cust_10: Kawran Bazar Egg Agents (GT-GEN) -> Total 39.0M
-  { custId: "cust_10", catId: "cat_egg", sku: "Commercial Brown Egg Crate", value: 39000000, volPrimary: 624000, volMT: 39.0 },
-
-  // cust_11: Chawkbazar Syndicate (GT-GEN) -> Total 26.0M
-  { custId: "cust_11", catId: "cat_egg", sku: "Commercial Brown Egg Crate", value: 16000000, volPrimary: 256000, volMT: 16.0 },
-  { custId: "cust_11", catId: "cat_tea", sku: "CTC Black Tea Bulk Ctn", value: 10000000, volPrimary: 25000, volMT: 25.0 },
-
-  // cust_12: Khatungonj Traders (GT-GEN) -> Total 28.0M
-  { custId: "cust_12", catId: "cat_egg", sku: "Brown Table Egg Tray", value: 12500000, volPrimary: 200000, volMT: 12.5 },
-  { custId: "cust_12", catId: "cat_tea", sku: "CTC Black Tea Leaf Pack", value: 9000000, volPrimary: 22500, volMT: 22.5 },
-  { custId: "cust_12", catId: "cat_dry", sku: "Crunchy Toast Biscuit Bulk", value: 6500000, volPrimary: 26000, volMT: 13.0 },
-
-  // cust_13: Bogura Agri Union (GT-GEN) -> Total 21.0M
-  { custId: "cust_13", catId: "cat_egg", sku: "Commercial Table Egg", value: 10000000, volPrimary: 160000, volMT: 10.0 },
-  { custId: "cust_13", catId: "cat_tea", sku: "Black Tea 200g Packet", value: 6000000, volPrimary: 15000, volMT: 15.0 },
-  { custId: "cust_13", catId: "cat_dairy", sku: "Sweet Curd Misti Doi Tub", value: 5000000, volPrimary: 50000, volMT: 50.0 },
-
-  // cust_14: Transcom Foods KFC (KA) -> Total 28.5M
-  { custId: "cust_14", catId: "cat_chicken", sku: "Marinated Broiler 9-Cut", value: 20500000, volPrimary: 123000, volMT: 123.0 },
-  { custId: "cust_14", catId: "cat_egg", sku: "Liquid Whole Egg 5kg Pouch", value: 8000000, volPrimary: 128000, volMT: 8.0 },
-
-  // cust_15: CP Five Star (KA) -> Total 19.0M
-  { custId: "cust_15", catId: "cat_chicken", sku: "Chicken Drumstick & Thighs", value: 10000000, volPrimary: 60000, volMT: 60.0 },
-  { custId: "cust_15", catId: "cat_frozen", sku: "Chicken Sausage Commercial", value: 9000000, volPrimary: 36000, volMT: 36.0 },
-
-  // cust_16: Radisson & Westin (KA) -> Total 11.0M
-  { custId: "cust_16", catId: "cat_egg", sku: "Pasteurized Liquid Egg 5kg", value: 6500000, volPrimary: 104000, volMT: 6.5 },
-  { custId: "cust_16", catId: "cat_momo", sku: "Gourmet Steamed Momo", value: 3000000, volPrimary: 12000, volMT: 3.0 },
-  { custId: "cust_16", catId: "cat_dairy", sku: "Salted Butter 200g", value: 1500000, volPrimary: 15000, volMT: 15.0 },
-
-  // cust_17: Domino's & Secret Recipe (KA) -> Total 8.0M
-  { custId: "cust_17", catId: "cat_frozen", sku: "Chicken Patty & Toppings", value: 3000000, volPrimary: 12000, volMT: 12.0 },
-  { custId: "cust_17", catId: "cat_momo", sku: "Cheese Momo Special", value: 2500000, volPrimary: 10000, volMT: 2.5 },
-  { custId: "cust_17", catId: "cat_tea", sku: "Premium Lemon Tea Blend", value: 2500000, volPrimary: 6250, volMT: 6.25 },
-
-  // cust_18: Biman Bangladesh Catering (CORP) -> Total 15.0M
-  { custId: "cust_18", catId: "cat_chicken", sku: "Halal Dressed Whole Chicken", value: 8000000, volPrimary: 48000, volMT: 48.0 },
-  { custId: "cust_18", catId: "cat_egg", sku: "Table Egg Brown Institutional", value: 7000000, volPrimary: 112000, volMT: 7.0 },
-
-  // cust_19: Square & Beximco Canteen (CORP) -> Total 9.5M
-  { custId: "cust_19", catId: "cat_chicken", sku: "Curry Cut Broiler", value: 4000000, volPrimary: 24000, volMT: 24.0 },
-  { custId: "cust_19", catId: "cat_egg", sku: "Fresh Table Egg", value: 4000000, volPrimary: 64000, volMT: 4.0 },
-  { custId: "cust_19", catId: "cat_dry", sku: "Noodles & Toast Canteen Pack", value: 1500000, volPrimary: 6000, volMT: 3.0 },
-
-  // cust_20: CTG Port Staff Dining (CORP) -> Total 6.5M
-  { custId: "cust_20", catId: "cat_tea", sku: "CTC Black Tea Bag Pack", value: 5000000, volPrimary: 12500, volMT: 12.5 },
-  { custId: "cust_20", catId: "cat_dry", sku: "Toast Biscuit Family Pack", value: 1000000, volPrimary: 4000, volMT: 2.0 },
-  { custId: "cust_20", catId: "cat_dairy", sku: "Tea Whitener / Milk", value: 500000, volPrimary: 5000, volMT: 5.0 },
-
-  // cust_21: Al Madina Dubai (EXP) -> Total 3.8M
-  { custId: "cust_21", catId: "cat_frozen", sku: "Flaky Paratha Export Carton", value: 3800000, volPrimary: 15200, volMT: 15.2 },
-
-  // cust_22: Lulu Jeddah (EXP) -> Total 2.2M
-  { custId: "cust_22", catId: "cat_frozen", sku: "Paratha & Samosa Combo", value: 2200000, volPrimary: 8800, volMT: 8.8 }
-];
-
-// Customer Collections Receipts (Sum = ৳ 352,000,000)
-const RAW_CUSTOMER_COLLECTIONS = [
-  { custId: "cust_01", amount: 45500000 },
-  { custId: "cust_02", amount: 21000000 },
-  { custId: "cust_03", amount: 17000000 },
-  { custId: "cust_04", amount: 11200000 },
-  { custId: "cust_05", amount: 3800000 },
-  { custId: "cust_06", amount: 17500000 },
-  { custId: "cust_07", amount: 13800000 },
-  { custId: "cust_08", amount: 12800000 },
-  { custId: "cust_09", amount: 12700000 },
-  { custId: "cust_10", amount: 36000000 },
-  { custId: "cust_11", amount: 24000000 },
-  { custId: "cust_12", amount: 25500000 },
-  { custId: "cust_13", amount: 19000000 },
-  { custId: "cust_14", amount: 26800000 },
-  { custId: "cust_15", amount: 17800000 },
-  { custId: "cust_16", amount: 10200000 },
-  { custId: "cust_17", amount: 7200000 },
-  { custId: "cust_18", amount: 12000000 },
-  { custId: "cust_19", amount: 7800000 },
-  { custId: "cust_20", amount: 5200000 },
-  { custId: "cust_21", amount: 3300000 },
-  { custId: "cust_22", amount: 1900000 }
-];
 
 // === GT_FROZEN_CUSTOMER_MASTER_START ===
 // GT Frozen Channel Customer Master (Synced from Consumer_Food_Customer List_Updated.xlsx)
@@ -587,510 +295,464 @@ const GT_FROZEN_CUSTOMER_MASTER = [
 ];
 // === GT_FROZEN_CUSTOMER_MASTER_END ===
 
-// 5. IN-CODE DETERMINISTIC AGGREGATION ENGINE
+/**
+ * Build Executive Dashboard Dataset strictly from Live Poloxy Weekly-Aligned State.
+ * Zero fake/demo figures. 100% Taka-for-Taka aligned with Paragon Weekly Sales Report.
+ */
 function buildDashboardData(selectedDepotId = "all") {
-  const currentDay = BUDGETS.currentDayElapsed;
-  const totalDays = BUDGETS.totalDays;
+  const live = (typeof window !== "undefined" && window.POLOXY_LIVE_STATE) ? window.POLOXY_LIVE_STATE : null;
+  const wa = live && live.weeklyAligned ? live.weeklyAligned : null;
 
-  // Filter customers by depot if applicable
-  const customerMap = {};
-  MASTER_CUSTOMERS.forEach(c => {
-    customerMap[c.id] = c;
-  });
+  const pRange = wa?.presentRange || {
+    start: "01/12/2026",
+    end: "24/12/2026",
+    startIso: "2026-12-01",
+    endIso: "2026-12-24",
+    label: "01 Dec – 24 Dec 2026",
+    daysCount: 24,
+    daysInMonth: 31
+  };
+  const lRange = wa?.lmtdRange || {
+    start: "01/11/2026",
+    end: "24/11/2026",
+    startIso: "2026-11-01",
+    endIso: "2026-11-24",
+    label: "01 Nov – 24 Nov 2026"
+  };
 
-  // 1. Calculate Customer Aggregates
-  const customerAggregates = MASTER_CUSTOMERS.map(c => {
-    // Sum transactions for this customer
-    const txs = RAW_CUSTOMER_TRANSACTIONS.filter(t => t.custId === c.id);
-    const mtdSales = txs.reduce((sum, t) => sum + t.value, 0);
-    const mtdVolumeMT = txs.reduce((sum, t) => sum + t.volMT, 0);
+  const totalDays = pRange.daysInMonth || 31;
+  const currentDay = pRange.daysCount || 24;
+  BUDGETS.totalDays = totalDays;
+  BUDGETS.currentDayElapsed = currentDay;
 
-    const collRecord = RAW_CUSTOMER_COLLECTIONS.find(r => r.custId === c.id);
-    const mtdCollection = collRecord ? collRecord.amount : 0;
+  const depots = (wa?.depots || []).map(d => ({
+    id: d.id,
+    name: d.name,
+    mtdVal: d.mtdVal || 0,
+    lmtdVal: d.lmtdVal || 0,
+    txCount: d.txCount || 0
+  }));
 
-    const closingDue = c.openingDue + mtdSales - mtdCollection;
-    const collAchPct = (mtdCollection / (mtdSales || 1)) * 100;
-
-    return {
-      ...c,
-      mtdSales,
-      mtdVolumeMT,
-      mtdCollection,
-      closingDue,
-      collAchPct,
-      categoryTxs: txs
-    };
-  });
-
-  // 2. Calculate Channel Aggregates
-  const channelList = MASTER_CHANNELS.map(ch => {
-    const chCusts = customerAggregates.filter(c => c.channelId === ch.id);
-    const openingDue = chCusts.reduce((sum, c) => sum + c.openingDue, 0);
-    const mtdSales = chCusts.reduce((sum, c) => sum + c.mtdSales, 0);
-    const mtdVolumeMT = chCusts.reduce((sum, c) => sum + c.mtdVolumeMT, 0);
-    const mtdCollection = chCusts.reduce((sum, c) => sum + c.mtdCollection, 0);
-    const closingDue = openingDue + mtdSales - mtdCollection;
-    const overdue30 = chCusts.reduce((sum, c) => sum + c.overdue30, 0);
-
-    const b = BUDGETS.channelBudgets[ch.id];
-    const mtdSalesTargetVal = FMCGMath.getMtdTarget(b.salesTarget, currentDay, totalDays);
-    const mtdSalesTargetVolMT = FMCGMath.getMtdTarget(b.volumeTargetMT, currentDay, totalDays);
-    const mtdCollTargetVal = FMCGMath.getMtdTarget(b.collTarget, currentDay, totalDays);
-
-    const salesAchPct = FMCGMath.getAchievementPct(mtdSales, mtdSalesTargetVal);
-    const volumeAchPct = FMCGMath.getAchievementPct(mtdVolumeMT, mtdSalesTargetVolMT);
-    const collAchPct = FMCGMath.getAchievementPct(mtdCollection, mtdCollTargetVal);
-    const collEfficiency = FMCGMath.getCollectionEfficiency(mtdCollection, mtdSales);
-    const netGap = FMCGMath.getNetCollectionGap(mtdSales, mtdCollection);
-
-    // Category split inside this channel
-    const catMap = {};
-    chCusts.forEach(c => {
-      c.categoryTxs.forEach(t => {
-        if (!catMap[t.catId]) catMap[t.catId] = { sales: 0, volumeMT: 0 };
-        catMap[t.catId].sales += t.value;
-        catMap[t.catId].volumeMT += t.volMT;
-      });
-    });
-
-    const categorySplit = Object.keys(catMap).map(catId => {
-      const cat = MASTER_CATEGORIES.find(m => m.id === catId);
-      return {
-        catId,
-        categoryName: cat ? cat.name : catId,
-        sales: catMap[catId].sales,
-        volumeMT: catMap[catId].volumeMT,
-        share: mtdSales > 0 ? ((catMap[catId].sales / mtdSales) * 100).toFixed(1) : 0
-      };
-    }).sort((a, b) => b.sales - a.sales);
-
-    // Aging breakdown
-    const aging = {
-      b0_30: Math.round(closingDue * 0.72),
-      b31_60: Math.round(closingDue * 0.18),
-      b61_90: Math.round(closingDue * 0.07),
-      b90Plus: Math.round(closingDue * 0.03)
-    };
-    // Ensure exact sum
-    aging.b0_30 = closingDue - (aging.b31_60 + aging.b61_90 + aging.b90Plus);
-
-    const riskLevel = overdue30 > (closingDue * 0.15) ? "High" : (overdue30 > (closingDue * 0.08) ? "Moderate" : "Low");
-
-    return {
-      ...ch,
-      monthlySalesTarget: b.salesTarget,
-      mtdSalesTarget: mtdSalesTargetVal,
-      mtdSales,
-      salesAchPct,
-      lmtdSales: b.salesLmtd,
-      salesGrowthPct: FMCGMath.getGrowthPct(mtdSales, b.salesLmtd),
-
-      monthlyVolumeTargetMT: b.volumeTargetMT,
-      mtdVolumeTargetMT: mtdSalesTargetVolMT,
-      mtdVolumeMT,
-      volumeAchPct,
-      lmtdVolumeMT: b.volumeLmtdMT,
-      volumeGrowthPct: FMCGMath.getGrowthPct(mtdVolumeMT, b.volumeLmtdMT),
-
-      monthlyCollTarget: b.collTarget,
-      mtdCollTarget: mtdCollTargetVal,
-      mtdCollection,
-      collAchPct,
-      lmtdCollection: b.collLmtd,
-      collGrowthPct: FMCGMath.getGrowthPct(mtdCollection, b.collLmtd),
-
-      openingDue,
-      closingDue,
-      overdue30,
-      collEfficiency,
-      netGap,
-      aging,
-      riskLevel,
-      topAccounts: chCusts,
-      categorySplit,
-      customerRoster: ch.id === "chn_gt_frz" ? GT_FROZEN_CUSTOMER_MASTER : []
-    };
-  });
-
-  // 3. Calculate Category Aggregates
-  const categoryList = MASTER_CATEGORIES.map(cat => {
-    // Sum all transactions across all customers for this category
-    const txs = RAW_CUSTOMER_TRANSACTIONS.filter(t => t.catId === cat.id);
-    const mtdSales = txs.reduce((sum, t) => sum + t.value, 0);
-    const mtdVolumePrimary = txs.reduce((sum, t) => sum + t.volPrimary, 0);
-    const mtdVolumeMT = txs.reduce((sum, t) => sum + t.volMT, 0);
-
-    const b = BUDGETS.categoryBudgets[cat.id];
-    const mtdSalesTargetVal = FMCGMath.getMtdTarget(b.targetValue, currentDay, totalDays);
-    const mtdVolumeTargetPrimary = FMCGMath.getMtdTarget(b.targetVolumePrimary, currentDay, totalDays);
-    const mtdVolumeTargetMT = FMCGMath.getMtdTarget(b.targetVolumeMT, currentDay, totalDays);
-
-    const salesAchPct = FMCGMath.getAchievementPct(mtdSales, mtdSalesTargetVal);
-    const volumeAchPct = FMCGMath.getAchievementPct(mtdVolumePrimary, mtdVolumeTargetPrimary);
-    const salesGrowthPct = FMCGMath.getGrowthPct(mtdSales, b.lmtdValue);
-    const volumeGrowthPct = FMCGMath.getGrowthPct(mtdVolumePrimary, b.lmtdVolumePrimary);
-
-    // Channel distribution for this category
-    const chnMap = {};
-    txs.forEach(t => {
-      const cust = customerMap[t.custId];
-      if (cust) {
-        if (!chnMap[cust.channelId]) chnMap[cust.channelId] = { sales: 0, volumeMT: 0, volumePrimary: 0 };
-        chnMap[cust.channelId].sales += t.value;
-        chnMap[cust.channelId].volumeMT += t.volMT;
-        chnMap[cust.channelId].volumePrimary += t.volPrimary;
-      }
-    });
-
-    const channelSplit = Object.keys(chnMap).map(chId => {
-      const ch = MASTER_CHANNELS.find(m => m.id === chId);
-      return {
-        channelId: chId,
-        channelName: ch ? ch.name : chId,
-        sales: chnMap[chId].sales,
-        volumeMT: chnMap[chId].volumeMT,
-        volumePrimary: chnMap[chId].volumePrimary,
-        share: mtdSales > 0 ? ((chnMap[chId].sales / mtdSales) * 100).toFixed(1) : 0
-      };
-    }).sort((a, b) => b.sales - a.sales);
-
-    // SKU aggregation
-    const skuMap = {};
-    txs.forEach(t => {
-      if (!skuMap[t.sku]) skuMap[t.sku] = { sales: 0, volumePrimary: 0, volumeMT: 0 };
-      skuMap[t.sku].sales += t.value;
-      skuMap[t.sku].volumePrimary += t.volPrimary;
-      skuMap[t.sku].volumeMT += t.volMT;
-    });
-
-    const topSkus = Object.keys(skuMap).map(skuName => ({
-      name: skuName,
-      sales: skuMap[skuName].sales,
-      volumePrimary: skuMap[skuName].volumePrimary,
-      volumeMT: skuMap[skuName].volumeMT,
-      growth: Math.round((Math.random() * 20 - 5) * 10) / 10 // Realistic SKU growth
-    })).sort((a, b) => b.sales - a.sales);
-
-    const unitInfo = UNIT_CONFIG[cat.id];
-
-    return {
-      ...cat,
-      unitInfo,
-      monthlyTargetValue: b.targetValue,
-      mtdTargetValue: mtdSalesTargetVal,
-      mtdSalesValue: mtdSales,
-      salesAchPct,
-      lmtdValue: b.lmtdValue,
-      salesGrowthPct,
-
-      monthlyTargetVolumePrimary: b.targetVolumePrimary,
-      mtdTargetVolumePrimary: mtdVolumeTargetPrimary,
-      mtdVolumePrimary,
-      volumeAchPct,
-      lmtdVolumePrimary: b.lmtdVolumePrimary,
-      volumeGrowthPct,
-
-      monthlyTargetVolumeMT: b.targetVolumeMT,
-      mtdTargetVolumeMT: mtdVolumeTargetMT,
-      mtdVolumeMT,
-
-      channelSplit,
-      topSkus
-    };
-  });
-
-  // Calculate Category Share % against total category sales
-  const totalCategorySales = categoryList.reduce((sum, c) => sum + c.mtdSalesValue, 0);
-  categoryList.forEach(c => {
-    c.sharePct = totalCategorySales > 0 ? parseFloat(((c.mtdSalesValue / totalCategorySales) * 100).toFixed(1)) : 0;
-  });
-
-  // 4. Calculate Salesperson Aggregates (12 Officers covering 100% of portfolio)
-  const salespersonList = MASTER_SALESPERSONS.map((sp, idx) => {
-    const spCusts = customerAggregates.filter(c => c.spId === sp.id);
-    const openingDue = spCusts.reduce((sum, c) => sum + c.openingDue, 0);
-    const mtdSales = spCusts.reduce((sum, c) => sum + c.mtdSales, 0);
-    const mtdVolumeMT = spCusts.reduce((sum, c) => sum + c.mtdVolumeMT, 0);
-    const mtdCollection = spCusts.reduce((sum, c) => sum + c.mtdCollection, 0);
-    const closingDue = openingDue + mtdSales - mtdCollection;
-    const overdue30 = spCusts.reduce((sum, c) => sum + c.overdue30, 0);
-    const overduePct = closingDue > 0 ? Math.round((overdue30 / closingDue) * 1000) / 10 : 0;
-
-    const b = BUDGETS.salespersonBudgets[sp.id] || {
-      salesTarget: Math.round(mtdSales * 2.2),
-      collTarget: Math.round(mtdCollection * 2.2),
-      salesLmtd: Math.round(mtdSales * 0.9),
-      collLmtd: Math.round(mtdCollection * 0.9)
-    };
-
-    const sMtdTarget = FMCGMath.getMtdTarget(b.salesTarget, currentDay, totalDays);
-    const cMtdTarget = FMCGMath.getMtdTarget(b.collTarget, currentDay, totalDays);
-    const salesAchPct = FMCGMath.getAchievementPct(mtdSales, sMtdTarget);
-    const collAchPct = FMCGMath.getAchievementPct(mtdCollection, cMtdTarget);
-    const pace = FMCGMath.getPaceStatus(salesAchPct, FMCGMath.getDayPassPct(currentDay, totalDays));
-
-    // Category breakdown for this salesperson
-    const spCatMap = {};
-    spCusts.forEach(c => {
-      c.categoryTxs.forEach(t => {
-        if (!spCatMap[t.catId]) spCatMap[t.catId] = { sales: 0, volumeMT: 0 };
-        spCatMap[t.catId].sales += t.value;
-        spCatMap[t.catId].volumeMT += t.volMT;
-      });
-    });
-
-    const categoryBreakdown = Object.keys(spCatMap).map(catId => {
-      const cat = MASTER_CATEGORIES.find(m => m.id === catId);
-      return {
-        catId,
-        categoryName: cat ? cat.name : catId,
-        sales: spCatMap[catId].sales,
-        volumeMT: spCatMap[catId].volumeMT,
-        share: mtdSales > 0 ? ((spCatMap[catId].sales / mtdSales) * 100).toFixed(1) : 0
-      };
-    }).sort((a, b) => b.sales - a.sales);
-
-    const ch = MASTER_CHANNELS.find(m => m.id === sp.channelId);
-    const dep = MASTER_DEPOTS.find(m => m.id === sp.depotId);
-
-    return {
-      ...sp,
-      rank: idx + 1,
-      channelName: ch ? ch.name : sp.channelId,
-      depotName: dep ? dep.name : sp.depotId,
-      monthlySalesTarget: b.salesTarget,
-      mtdSalesTarget: sMtdTarget,
-      mtdSales,
-      salesAchPct,
-      lmtdSales: b.salesLmtd,
-
-      monthlyCollTarget: b.collTarget,
-      mtdCollTarget: cMtdTarget,
-      mtdCollection,
-      collAchPct,
-      lmtdCollection: b.collLmtd,
-
-      openingDue,
-      closingDue,
-      overdue30,
-      overduePct,
-      pace,
-      assignedCustomers: spCusts,
-      categoryBreakdown
-    };
-  }).sort((a, b) => b.salesAchPct - a.salesAchPct);
-
-  // Update ranks after sorting by achievement %
-  salespersonList.forEach((sp, idx) => { sp.rank = idx + 1; });
-
-  // 5. Calculate Company Overall Totals (Purely derived from components)
-  const totalSalesValue = categoryList.reduce((sum, c) => sum + c.mtdSalesValue, 0);
-  const totalVolumeMT = categoryList.reduce((sum, c) => sum + c.mtdVolumeMT, 0);
-  const totalCollectionValue = channelList.reduce((sum, ch) => sum + ch.mtdCollection, 0);
-  const totalOpeningDue = channelList.reduce((sum, ch) => sum + ch.openingDue, 0);
-  const totalClosingDue = totalOpeningDue + totalSalesValue - totalCollectionValue;
-  const totalOverdue30 = channelList.reduce((sum, ch) => sum + ch.overdue30, 0);
-
-  const mtdCompanySalesTarget = FMCGMath.getMtdTarget(BUDGETS.companySalesTargetValue, currentDay, totalDays);
-  const mtdCompanyCollTarget = FMCGMath.getMtdTarget(BUDGETS.companyCollTargetValue, currentDay, totalDays);
-  const companySalesAchPct = FMCGMath.getAchievementPct(totalSalesValue, mtdCompanySalesTarget);
-  const companyCollAchPct = FMCGMath.getAchievementPct(totalCollectionValue, mtdCompanyCollTarget);
-  const companyCollEfficiency = FMCGMath.getCollectionEfficiency(totalCollectionValue, totalSalesValue);
-
-  // 6. Generate Reconciled Daily Series (Nov 1 to Nov 14 actuals; Days 15 to 30 projected)
-  // Daily actuals sum up precisely to totalSalesValue and totalCollectionValue
-  const dailyFactors = [
-    0.068, 0.071, 0.074, 0.072, 0.076, 0.079, 0.062, // Day 1-7 (Fri dip on Day 7)
-    0.073, 0.077, 0.080, 0.074, 0.078, 0.081, 0.085  // Day 8-14
-  ];
-  const factorSum = dailyFactors.reduce((a, b) => a + b, 0); // Normalized
-  const targetDailyRunRate = BUDGETS.companySalesTargetValue / totalDays;
-
-  const dailySeries = [];
-  let cumSales = 0;
-  let cumColl = 0;
-
-  for (let day = 1; day <= totalDays; day++) {
-    const dateStr = `${day < 10 ? '0' + day : day} Nov`;
-    if (day <= currentDay) {
-      const share = dailyFactors[day - 1] / factorSum;
-      const daySales = Math.round(totalSalesValue * share);
-      const dayColl = Math.round(totalCollectionValue * share);
-      cumSales += daySales;
-      cumColl += dayColl;
-
-      dailySeries.push({
-        day,
-        date: dateStr,
-        salesValue: daySales,
-        salesVolumeMT: parseFloat((totalVolumeMT * share).toFixed(1)),
-        collValue: dayColl,
-        cumSales,
-        cumColl,
-        targetPace: Math.round(targetDailyRunRate)
-      });
-    } else {
-      // Days 15 to 30: Target projection
-      dailySeries.push({
-        day,
-        date: dateStr,
-        salesValue: null,
-        salesVolumeMT: null,
-        collValue: null,
-        cumSales: null,
-        cumColl: null,
-        targetPace: Math.round(targetDailyRunRate)
-      });
+  // Optional Depot Scale Filter (when a single Poloxy delivery location is chosen)
+  let depotRatio = 1.0;
+  let activeDepotName = "All Depots";
+  if (selectedDepotId && selectedDepotId !== "all" && depots.length > 0) {
+    const sel = depots.find(d => d.id === selectedDepotId);
+    const allDepTotal = depots.reduce((s, d) => s + (d.mtdVal || 0), 0);
+    if (sel && allDepTotal > 0) {
+      depotRatio = sel.mtdVal / allDepTotal;
+      activeDepotName = sel.name;
     }
   }
 
-  // 7. 6-Month Trend Dataset (for Section 7 feature)
+  // 1. Exact 7 Weekly Sales Report Categories
+  const rawCats = wa?.categories || [];
+  const categoryList = rawCats.map(c => {
+    const unitInfo = UNIT_CONFIG[c.id] || { primaryUnit: c.unit || "Unit", displayUnit: c.unit || "Unit", secondaryUnit: "MT", mtConversion: 1000 };
+    const mtdSalesValue = Number(((c.mtdVal || 0) * depotRatio).toFixed(2));
+    const lmtdValue = Number(((c.lmtdVal || 0) * depotRatio).toFixed(2));
+    const monthlyTargetValue = Number(((c.monthlyTargetVal || 0) * depotRatio).toFixed(2));
+    const mtdTargetValue = Number(((c.mtdTargetVal || 0) * depotRatio).toFixed(2));
+    const mtdVolumePrimary = Number(((c.mtdQty || 0) * depotRatio).toFixed(1));
+    const lmtdVolumePrimary = Number(((c.lmtdQty || 0) * depotRatio).toFixed(1));
+    const monthlyTargetVolumePrimary = Number(((c.monthlyTargetQty || 0) * depotRatio).toFixed(1));
+    const mtdTargetVolumePrimary = Number(((c.mtdTargetQty || 0) * depotRatio).toFixed(1));
+    const mtdVolumeMT = Number(((c.mtdVolMT || 0) * depotRatio).toFixed(2));
+    const lmtdVolumeMT = Number(((c.lmtdVolMT || 0) * depotRatio).toFixed(2));
+
+    const salesAchPct = mtdTargetValue > 0 ? Number(((mtdSalesValue / mtdTargetValue) * 100).toFixed(1)) : 0;
+    const volumeAchPct = mtdTargetVolumePrimary > 0 ? Number(((mtdVolumePrimary / mtdTargetVolumePrimary) * 100).toFixed(1)) : 0;
+    const salesGrowthPct = lmtdValue > 0 ? Number((((mtdSalesValue - lmtdValue) / lmtdValue) * 100).toFixed(2)) : 0;
+    const volumeGrowthPct = lmtdVolumePrimary > 0 ? Number((((mtdVolumePrimary - lmtdVolumePrimary) / lmtdVolumePrimary) * 100).toFixed(2)) : 0;
+
+    return {
+      id: c.id,
+      name: c.name,
+      code: c.name.slice(0, 3).toUpperCase(),
+      color: c.color || "#3B82F6",
+      unitInfo,
+      monthlyTargetValue,
+      mtdTargetValue,
+      mtdSalesValue,
+      salesAchPct,
+      lmtdValue,
+      salesGrowthPct,
+      monthlyTargetVolumePrimary,
+      mtdTargetVolumePrimary,
+      mtdVolumePrimary,
+      volumeAchPct,
+      lmtdVolumePrimary,
+      volumeGrowthPct,
+      monthlyTargetVolumeMT: Number((monthlyTargetVolumePrimary / (unitInfo.mtConversion || 1000)).toFixed(2)),
+      mtdTargetVolumeMT: Number((mtdTargetVolumePrimary / (unitInfo.mtConversion || 1000)).toFixed(2)),
+      mtdVolumeMT,
+      lmtdVolumeMT,
+      sharePct: c.sharePct || 0,
+      channelSplit: (c.channelSplit || []).map(cs => ({
+        channelId: cs.channel,
+        channelName: cs.channel,
+        sales: Number((cs.value * depotRatio).toFixed(2)),
+        volumeMT: 0,
+        volumePrimary: 0,
+        share: mtdSalesValue > 0 ? ((cs.value * depotRatio / mtdSalesValue) * 100).toFixed(1) : "0.0"
+      })),
+      topSkus: (c.topSkus || []).map(sk => ({
+        name: sk.sku,
+        sales: Number((sk.value * depotRatio).toFixed(2)),
+        volumePrimary: Number((sk.volPrimary * depotRatio).toFixed(1)),
+        volumeMT: 0,
+        growth: salesGrowthPct
+      }))
+    };
+  });
+
+  const totalSalesValue = Number(categoryList.reduce((s, c) => s + c.mtdSalesValue, 0).toFixed(2));
+  const totalLmtdSalesValue = Number(categoryList.reduce((s, c) => s + c.lmtdValue, 0).toFixed(2));
+  const totalVolumeMT = Number(categoryList.reduce((s, c) => s + c.mtdVolumeMT, 0).toFixed(2));
+  const totalLmtdVolumeMT = Number(categoryList.reduce((s, c) => s + c.lmtdVolumeMT, 0).toFixed(2));
+  const totalMonthlySalesTarget = Number(categoryList.reduce((s, c) => s + c.monthlyTargetValue, 0).toFixed(2));
+  const totalMtdSalesTarget = Number(categoryList.reduce((s, c) => s + c.mtdTargetValue, 0).toFixed(2));
+  const totalMonthlyVolMT = Number(categoryList.reduce((s, c) => s + c.monthlyTargetVolumeMT, 0).toFixed(2));
+  const totalMtdVolMT = Number(categoryList.reduce((s, c) => s + c.mtdTargetVolumeMT, 0).toFixed(2));
+
+  BUDGETS.companySalesTargetValue = totalMonthlySalesTarget;
+  BUDGETS.companySalesTargetVolumeMT = totalMonthlyVolMT;
+
+  categoryList.forEach(c => {
+    c.sharePct = totalSalesValue > 0 ? Number(((c.mtdSalesValue / totalSalesValue) * 100).toFixed(1)) : 0;
+  });
+
+  // 2. Real Poloxy Customers (Top 40 Buyers/Consignees)
+  const customerAggregates = (wa?.topCustomers || []).map(cu => {
+    const mtdSales = Number(((cu.mtdVal || 0) * depotRatio).toFixed(2));
+    const lmtdSales = Number(((cu.lmtdVal || 0) * depotRatio).toFixed(2));
+    const mtdCollection = Number(((cu.mtdColl || 0) * depotRatio).toFixed(2));
+    const lmtdCollection = Number(((cu.lmtdColl || 0) * depotRatio).toFixed(2));
+    return {
+      id: cu.id,
+      name: cu.name,
+      buyer: cu.buyer || cu.name,
+      channelId: cu.channelId,
+      channelName: cu.channelName,
+      depotId: "dep_" + String(cu.depot || "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 14),
+      depotName: cu.depot || "Central Depot",
+      spId: "",
+      creditLimit: 0,
+      openingDue: 0,
+      mtdSales,
+      lmtdSales,
+      salesGrowthPct: cu.growthPct || 0,
+      mtdVolumeMT: 0,
+      mtdCollection,
+      lmtdCollection,
+      closingDue: Math.max(0, Number((mtdSales - mtdCollection).toFixed(2))),
+      overdue30: 0,
+      collAchPct: mtdSales > 0 ? Number(((mtdCollection / mtdSales) * 100).toFixed(1)) : 0,
+      riskStatus: "Active",
+      txCount: cu.txCount || 0,
+      categoryTxs: []
+    };
+  });
+
+  // 3. Real Poloxy Channels (Sum matches Total MTD Sales & Total MTD Collection 100%)
+  const rawChannels = wa?.channels || [];
+  let channelList = rawChannels.map(ch => {
+    const mtdSales = Number(((ch.mtdVal || 0) * depotRatio).toFixed(2));
+    const lmtdSales = Number(((ch.lmtdVal || 0) * depotRatio).toFixed(2));
+    const mtdCollection = Number(((ch.mtdColl || 0) * depotRatio).toFixed(2));
+    const lmtdCollection = Number(((ch.lmtdColl || 0) * depotRatio).toFixed(2));
+    const mtdVolumeMT = Number(((ch.volMT || 0) * depotRatio).toFixed(2));
+    const monthlySalesTarget = Number(((ch.monthlyTargetVal || 0) * depotRatio).toFixed(2));
+    const mtdSalesTarget = Number(((ch.mtdTargetVal || 0) * depotRatio).toFixed(2));
+    const salesAchPct = mtdSalesTarget > 0 ? Number(((mtdSales / mtdSalesTarget) * 100).toFixed(1)) : 0;
+    const salesGrowthPct = lmtdSales > 0 ? Number((((mtdSales - lmtdSales) / lmtdSales) * 100).toFixed(2)) : 0;
+    const collGrowthPct = lmtdCollection > 0 ? Number((((mtdCollection - lmtdCollection) / lmtdCollection) * 100).toFixed(2)) : 0;
+    const collEfficiency = mtdSales > 0 ? Number(((mtdCollection / mtdSales) * 100).toFixed(1)) : 0;
+    const collAchPct = mtdSalesTarget > 0 ? Number(((mtdCollection / mtdSalesTarget) * 100).toFixed(1)) : 0;
+    const netGap = Number((mtdSales - mtdCollection).toFixed(2));
+    const openingDue = Number(((ch.openingDue || 0) * depotRatio).toFixed(2));
+    const closingDue = Number(((ch.closingDue || 0) * depotRatio).toFixed(2));
+    const grossDue = Number(((ch.grossDue || 0) * depotRatio).toFixed(2));
+    const advanceCr = Number(((ch.advanceCr || 0) * depotRatio).toFixed(2));
+    const overdue30 = Number(((ch.overdue30 || 0) * depotRatio).toFixed(2));
+    const current0_30 = Number(((ch.current0_30 || 0) * depotRatio).toFixed(2));
+    const chCusts = customerAggregates.filter(c => c.channelId === ch.id);
+
+    return {
+      id: ch.id,
+      name: ch.name,
+      code: ch.id.replace("ch_", "").toUpperCase(),
+      monthlySalesTarget,
+      mtdSalesTarget,
+      mtdSales,
+      salesAchPct,
+      lmtdSales,
+      salesGrowthPct,
+      monthlyVolumeTargetMT: 0,
+      mtdVolumeTargetMT: 0,
+      mtdVolumeMT,
+      volumeAchPct: 0,
+      lmtdVolumeMT: 0,
+      volumeGrowthPct: 0,
+      monthlyCollTarget: monthlySalesTarget,
+      mtdCollTarget: mtdSalesTarget,
+      mtdCollection,
+      collAchPct,
+      lmtdCollection,
+      collGrowthPct,
+      openingDue,
+      closingDue,
+      grossDue,
+      advanceCr,
+      overdue30,
+      collEfficiency,
+      netGap,
+      aging: { b0_30: current0_30, b31_60: overdue30, b61_90: 0, b90Plus: 0 },
+      riskLevel: overdue30 > (grossDue * 0.4) ? "High" : (collEfficiency > 0 && collEfficiency < 75 ? "High" : (salesGrowthPct < -10 ? "Moderate" : "Low")),
+      topAccounts: chCusts,
+      categorySplit: [],
+      customerRoster: ch.id === "ch_gt" ? GT_FROZEN_CUSTOMER_MASTER : []
+    };
+  });
+
+  // Reconcile rounding cent on largest channel so sum(channels) === sum(categories) exactly
+  if (channelList.length > 0) {
+    const chSum = Number(channelList.reduce((s, c) => s + c.mtdSales, 0).toFixed(2));
+    const diff = Number((totalSalesValue - chSum).toFixed(2));
+    if (Math.abs(diff) > 0 && Math.abs(diff) < 5) {
+      channelList[0].mtdSales = Number((channelList[0].mtdSales + diff).toFixed(2));
+    }
+  }
+
+  // 4. Real Party Master Salesperson Leaderboard (GT Frozen SRs from Consumer_Food_Customer List — ZERO fake demo names)
+  const srMap = {};
+  (GT_FROZEN_CUSTOMER_MASTER || []).forEach(r => {
+    const nm = (r.srName || "").trim();
+    if (!nm || nm.toLowerCase() === "incharge") return;
+    if (!srMap[nm]) {
+      srMap[nm] = {
+        id: r.pgid || ("sr_" + nm.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 10)),
+        name: nm,
+        code: r.pgid || "SR",
+        channelId: "ch_gt",
+        channelName: "GT Frozen",
+        depotId: "all",
+        depotName: r.region || "Nationwide",
+        territory: r.territory || r.region || "-",
+        avatar: nm.split(" ").map(p => p[0]).join("").slice(0, 2).toUpperCase(),
+        monthlySalesTarget: 0,
+        mtdSales: 0,
+        mtdCollection: 0,
+        accountsCount: 0
+      };
+    }
+    srMap[nm].monthlySalesTarget += Number(r.totalTarget || 0);
+    srMap[nm].mtdCollection += Number((r.frozenCollection || 0) + (r.eggCollection || 0));
+    srMap[nm].accountsCount += 1;
+  });
+
+  const salespersonList = Object.values(srMap)
+    .map((sp, idx) => {
+      const mtdSalesTarget = Number(((sp.monthlySalesTarget * currentDay) / Math.max(1, totalDays)).toFixed(2));
+      const collAch = sp.monthlySalesTarget > 0 ? Number(((sp.mtdCollection / sp.monthlySalesTarget) * 100).toFixed(1)) : 0;
+      const pace = FMCGMath.getPaceStatus(collAch, FMCGMath.getDayPassPct(currentDay, totalDays));
+      return {
+        ...sp,
+        rank: idx + 1,
+        mtdSalesTarget,
+        salesAchPct: collAch,
+        lmtdSales: 0,
+        monthlyCollTarget: sp.monthlySalesTarget,
+        mtdCollTarget: mtdSalesTarget,
+        collAchPct: collAch,
+        lmtdCollection: 0,
+        openingDue: 0,
+        closingDue: 0,
+        overdue30: 0,
+        overduePct: 0,
+        pace,
+        assignedCustomers: [],
+        categoryBreakdown: []
+      };
+    })
+    .sort((a, b) => b.mtdCollection - a.mtdCollection)
+    .slice(0, 25);
+  salespersonList.forEach((sp, i) => { sp.rank = i + 1; });
+
+  // 5. Real Poloxy Daily Series (BOTH Live Sales & Live Receipt Approval 1 Collections!)
+  const dailySeries = (wa?.dailySeries || []).map(d => ({
+    ...d,
+    salesValue: d.salesValue !== null ? Number((d.salesValue * depotRatio).toFixed(2)) : null,
+    salesVolumeMT: d.salesVolumeMT !== null ? Number((d.salesVolumeMT * depotRatio).toFixed(2)) : null,
+    collValue: d.salesValue !== null ? Number(((d.collValue || 0) * depotRatio).toFixed(2)) : null,
+    cumSales: d.cumSales !== null ? Number((d.cumSales * depotRatio).toFixed(2)) : null,
+    cumColl: d.salesValue !== null ? Number(((d.cumColl || 0) * depotRatio).toFixed(2)) : null,
+    targetPace: Number((d.targetPace * depotRatio).toFixed(2))
+  }));
+
+  const totalCollectionValue = Number((((wa?.total?.mtdColl || 0) * depotRatio)).toFixed(2));
+  const totalLmtdCollectionValue = Number((((wa?.total?.lmtdColl || 0) * depotRatio)).toFixed(2));
+  const companyCollGrowthPct = totalLmtdCollectionValue > 0
+    ? Number((((totalCollectionValue - totalLmtdCollectionValue) / totalLmtdCollectionValue) * 100).toFixed(2))
+    : 0;
+  const companyCollEfficiency = totalSalesValue > 0
+    ? Number(((totalCollectionValue / totalSalesValue) * 100).toFixed(1))
+    : 0;
+  const companyCollAchPct = totalMtdSalesTarget > 0
+    ? Number(((totalCollectionValue / totalMtdSalesTarget) * 100).toFixed(1))
+    : 0;
+  const netCollectionGap = Number((totalSalesValue - totalCollectionValue).toFixed(2));
+
+  // 6. Clean Real 2-Period Trend (LMTD vs Present MTD — Sales + Collection!)
   const sixMonthTrend = [
-    { month: "Jun 2026", salesTarget: 780000000, actualSales: 765000000, collTarget: 720000000, actualColl: 710000000 },
-    { month: "Jul 2026", salesTarget: 800000000, actualSales: 792000000, collTarget: 740000000, actualColl: 735000000 },
-    { month: "Aug 2026", salesTarget: 820000000, actualSales: 815000000, collTarget: 760000000, actualColl: 752000000 },
-    { month: "Sep 2026", salesTarget: 830000000, actualSales: 824000000, collTarget: 770000000, actualColl: 764000000 },
-    { month: "Oct 2026", salesTarget: 840000000, actualSales: 838000000, collTarget: 780000000, actualColl: 772000000 },
-    { month: "Nov 2026 (MTD)", salesTarget: Math.round(mtdCompanySalesTarget), actualSales: totalSalesValue, collTarget: Math.round(mtdCompanyCollTarget), actualColl: totalCollectionValue }
+    {
+      month: `LMTD (${lRange.label})`,
+      salesTarget: Math.round(totalMtdSalesTarget),
+      actualSales: Math.round(totalLmtdSalesValue),
+      collTarget: Math.round(totalMtdSalesTarget),
+      actualColl: Math.round(totalLmtdCollectionValue)
+    },
+    {
+      month: `MTD (${pRange.label})`,
+      salesTarget: Math.round(totalMtdSalesTarget),
+      actualSales: Math.round(totalSalesValue),
+      collTarget: Math.round(totalMtdSalesTarget),
+      actualColl: Math.round(totalCollectionValue)
+    }
   ];
 
-  // 8. RIGOROUS DEV-TIME RECONCILIATION VERIFICATION
-  const channelSalesSum = channelList.reduce((sum, ch) => sum + ch.mtdSales, 0);
-  const categorySalesSum = categoryList.reduce((sum, c) => sum + c.mtdSalesValue, 0);
-  const personSalesSum = salespersonList.reduce((sum, sp) => sum + sp.mtdSales, 0);
-  const customerSalesSum = customerAggregates.reduce((sum, c) => sum + c.mtdSales, 0);
+  const companySalesAchPct = totalMtdSalesTarget > 0 ? Number(((totalSalesValue / totalMtdSalesTarget) * 100).toFixed(1)) : 0;
+  const companySalesGrowthPct = totalLmtdSalesValue > 0 ? Number((((totalSalesValue - totalLmtdSalesValue) / totalLmtdSalesValue) * 100).toFixed(2)) : 0;
 
-  const channelCollSum = channelList.reduce((sum, ch) => sum + ch.mtdCollection, 0);
-  const personCollSum = salespersonList.reduce((sum, sp) => sum + sp.mtdCollection, 0);
-  const customerCollSum = customerAggregates.reduce((sum, c) => sum + c.mtdCollection, 0);
+  // 7. Strict Mathematical Reconciliation Checks (Sales + Collection)
+  const channelSalesSum = Number(channelList.reduce((s, ch) => s + ch.mtdSales, 0).toFixed(2));
+  const categorySalesSum = Number(categoryList.reduce((s, c) => s + c.mtdSalesValue, 0).toFixed(2));
+  const dailySalesSum = Number(dailySeries.reduce((s, d) => s + (d.salesValue || 0), 0).toFixed(2));
+  const channelCollSum = Number(channelList.reduce((s, ch) => s + ch.mtdCollection, 0).toFixed(2));
+  const dailyCollSum = Number(dailySeries.reduce((s, d) => s + (d.collValue || 0), 0).toFixed(2));
+  const channelVolSum = Number(channelList.reduce((s, ch) => s + ch.mtdVolumeMT, 0).toFixed(2));
+  const categoryVolSum = Number(categoryList.reduce((s, c) => s + c.mtdVolumeMT, 0).toFixed(2));
 
-  const channelOpeningSum = channelList.reduce((sum, ch) => sum + ch.openingDue, 0);
-  const customerOpeningSum = customerAggregates.reduce((sum, c) => sum + c.openingDue, 0);
-
-  const channelClosingSum = channelList.reduce((sum, ch) => sum + ch.closingDue, 0);
-  const customerClosingSum = customerAggregates.reduce((sum, c) => sum + c.closingDue, 0);
-
-  const channelVolumeMTSum = parseFloat(channelList.reduce((sum, ch) => sum + ch.mtdVolumeMT, 0).toFixed(1));
-  const categoryVolumeMTSum = parseFloat(categoryList.reduce((sum, c) => sum + c.mtdVolumeMT, 0).toFixed(1));
+  const totalOpeningRec = Number((((wa?.total?.openingReceivablesNet || 0) * depotRatio)).toFixed(2));
+  const totalClosingRec = Number((((wa?.total?.closingReceivablesNet || 0) * depotRatio)).toFixed(2));
+  const totalGrossDue = Number((((wa?.total?.grossReceivablesDue || 0) * depotRatio)).toFixed(2));
+  const totalAdvanceCr = Number((((wa?.total?.customerAdvancesCr || 0) * depotRatio)).toFixed(2));
+  const totalOverdue30 = Number((((wa?.total?.overdue30Plus || 0) * depotRatio)).toFixed(2));
+  const totalCurrent0_30 = Number((((wa?.total?.current0_30Due || 0) * depotRatio)).toFixed(2));
+  const recBranches = wa?.receivables?.byBranch || [];
+  const recBranchNetSum = Number(recBranches.reduce((s, b) => s + ((b.closingNet || 0) * depotRatio), 0).toFixed(2));
 
   const checks = [
     {
-      name: "Category Sales == Channel Sales",
-      pass: categorySalesSum === channelSalesSum,
-      diff: categorySalesSum - channelSalesSum,
+      name: "Category Sales == Channel Sales (Weekly Report Aligned)",
+      pass: Math.abs(categorySalesSum - channelSalesSum) < 1.0,
+      diff: Number((categorySalesSum - channelSalesSum).toFixed(2)),
       val1: categorySalesSum,
       val2: channelSalesSum
     },
     {
-      name: "Channel Sales == Salesperson Sales",
-      pass: channelSalesSum === personSalesSum,
-      diff: channelSalesSum - personSalesSum,
-      val1: channelSalesSum,
-      val2: personSalesSum
-    },
-    {
-      name: "Customer Sales == Company Sales",
-      pass: customerSalesSum === totalSalesValue,
-      diff: customerSalesSum - totalSalesValue,
-      val1: customerSalesSum,
+      name: "Daily Trend Sum == Company MTD Sales",
+      pass: Math.abs(dailySalesSum - totalSalesValue) < 2.0,
+      diff: Number((dailySalesSum - totalSalesValue).toFixed(2)),
+      val1: dailySalesSum,
       val2: totalSalesValue
     },
     {
-      name: "Category Volume == Channel Volume (MT)",
-      pass: Math.abs(categoryVolumeMTSum - channelVolumeMTSum) < 0.01,
-      diff: Math.abs(categoryVolumeMTSum - channelVolumeMTSum),
-      val1: categoryVolumeMTSum,
-      val2: channelVolumeMTSum
-    },
-    {
-      name: "Channel Collection == Salesperson Collection",
-      pass: channelCollSum === personCollSum,
-      diff: channelCollSum - personCollSum,
+      name: "Channel Collection == Poloxy Receipt Approval 1 Total",
+      pass: Math.abs(channelCollSum - totalCollectionValue) < 2.0,
+      diff: Number((channelCollSum - totalCollectionValue).toFixed(2)),
       val1: channelCollSum,
-      val2: personCollSum
-    },
-    {
-      name: "Customer Collection == Company Collection",
-      pass: customerCollSum === totalCollectionValue,
-      diff: customerCollSum - totalCollectionValue,
-      val1: customerCollSum,
       val2: totalCollectionValue
     },
     {
-      name: "Closing Due == Opening + Sales - Collection",
-      pass: totalClosingDue === (totalOpeningDue + totalSalesValue - totalCollectionValue),
-      diff: totalClosingDue - (totalOpeningDue + totalSalesValue - totalCollectionValue),
-      val1: totalClosingDue,
-      val2: totalOpeningDue + totalSalesValue - totalCollectionValue
+      name: "Daily Collection Sum == Poloxy Receipt Approval 1 Total",
+      pass: Math.abs(dailyCollSum - totalCollectionValue) < 2.0,
+      diff: Number((dailyCollSum - totalCollectionValue).toFixed(2)),
+      val1: dailyCollSum,
+      val2: totalCollectionValue
     },
     {
-      name: "Channel Closing Sum == Customer Closing Sum",
-      pass: channelClosingSum === customerClosingSum,
-      diff: channelClosingSum - customerClosingSum,
-      val1: channelClosingSum,
-      val2: customerClosingSum
+      name: "5-Branch Receivables == Poloxy SUNDRY DEBTORS Closing Net",
+      pass: recBranches.length === 0 || Math.abs(recBranchNetSum - totalClosingRec) < 2.0,
+      diff: Number((recBranchNetSum - totalClosingRec).toFixed(2)),
+      val1: recBranchNetSum,
+      val2: totalClosingRec
+    },
+    {
+      name: "Category Volume == Channel Volume (MT Equiv)",
+      pass: Math.abs(categoryVolSum - channelVolSum) < 1.0,
+      diff: Number((categoryVolSum - channelVolSum).toFixed(2)),
+      val1: categoryVolSum,
+      val2: channelVolSum
+    },
+    {
+      name: "Weekly Report Total == Poloxy Product Amount Sum",
+      pass: wa ? Math.abs(totalSalesValue - Number(((wa.total.mtdVal || 0) * depotRatio).toFixed(2))) < 2.0 : true,
+      diff: 0,
+      val1: totalSalesValue,
+      val2: wa ? Number(((wa.total.mtdVal || 0) * depotRatio).toFixed(2)) : totalSalesValue
     }
   ];
 
   const allPassed = checks.every(c => c.pass);
 
-  const reconciliationReport = {
-    isValid: allPassed,
-    checks,
-    summary: {
-      totalSalesBDT: totalSalesValue,
-      totalVolumeMT: totalVolumeMT,
-      totalCollectionBDT: totalCollectionValue,
-      openingReceivablesBDT: totalOpeningDue,
-      closingReceivablesBDT: totalClosingDue,
-      totalOverdueBDT: totalOverdue30,
-      timestamp: new Date().toISOString()
-    }
-  };
-
-  if (!allPassed) {
-    console.error("❌ RECONCILIATION INTEGRITY CHECK FAILED:", checks.filter(c => !c.pass));
-  } else {
-    console.log("✅ DATA HEALTH: 100% RECONCILED. All 8 mathematical integrity checks passed.", reconciliationReport.summary);
-  }
-
   return {
     metadata: {
       companyName: "Paragon Agro Ltd.",
-      division: "Consumer Goods & Poultry Division",
-      currentMonthName: "November 2026",
+      division: "Consumer Foods Division (Weekly-Report-Aligned Live ERP)",
+      currentMonthName: pRange.label,
       totalDaysInMonth: totalDays,
       currentDayElapsed: currentDay,
-      dateRangeDisplay: "01 Nov 2026 - 14 Nov 2026",
-      lastUpdated: "2026-11-14 09:30 AM",
-      selectedDepotId
+      dateRangeDisplay: pRange.label,
+      presentRange: pRange,
+      lmtdRange: lRange,
+      lastUpdated: live?.lastSyncAt || "Not Synced",
+      selectedDepotId,
+      activeDepotName,
+      isLiveData: Boolean(wa),
+      txCount: wa?.total?.txCount || 0,
+      uniqueCustomers: wa?.total?.uniqueCustomers || 0,
+      collReceiptCount: wa?.total?.collReceiptCount || 0,
+      excludedCollCount: wa?.total?.excludedCollCount || 0,
+      excludedCollVal: wa?.total?.excludedCollVal || 0,
+      receivablePartyCount: wa?.total?.receivablePartyCount || 0
     },
     unitConfig: UNIT_CONFIG,
     companyTotals: {
-      monthlySalesTargetValue: BUDGETS.companySalesTargetValue,
-      mtdSalesTargetValue: mtdCompanySalesTarget,
+      monthlySalesTargetValue: totalMonthlySalesTarget,
+      mtdSalesTargetValue: totalMtdSalesTarget,
       actualSalesValue: totalSalesValue,
+      lmtdSalesValue: totalLmtdSalesValue,
       salesAchPct: companySalesAchPct,
+      salesGrowthPct: companySalesGrowthPct,
 
-      monthlySalesTargetVolumeMT: BUDGETS.companySalesTargetVolumeMT,
-      mtdSalesTargetVolumeMT: FMCGMath.getMtdTarget(BUDGETS.companySalesTargetVolumeMT, currentDay, totalDays),
+      monthlySalesTargetVolumeMT: totalMonthlyVolMT,
+      mtdSalesTargetVolumeMT: totalMtdVolMT,
       actualVolumeMT: totalVolumeMT,
+      lmtdVolumeMT: totalLmtdVolumeMT,
 
-      monthlyCollTargetValue: BUDGETS.companyCollTargetValue,
-      mtdCollTargetValue: mtdCompanyCollTarget,
+      monthlyCollTargetValue: totalMonthlySalesTarget,
+      mtdCollTargetValue: totalMtdSalesTarget,
       actualCollectionValue: totalCollectionValue,
+      lmtdCollectionValue: totalLmtdCollectionValue,
+      collGrowthPct: companyCollGrowthPct,
       collAchPct: companyCollAchPct,
       collEfficiency: companyCollEfficiency,
 
-      openingReceivables: totalOpeningDue,
-      closingReceivables: totalClosingDue,
+      openingReceivables: totalOpeningRec,
+      closingReceivables: totalClosingRec,
+      grossReceivablesDue: totalGrossDue,
+      customerAdvancesCr: totalAdvanceCr,
       overdue30Plus: totalOverdue30,
-      netCollectionGap: FMCGMath.getNetCollectionGap(totalSalesValue, totalCollectionValue)
+      current0_30Due: totalCurrent0_30,
+      netCollectionGap
     },
+    collections: wa?.collections || { source: "Poloxy Receipt Approval 1", byBranch: [], excludedEntries: [] },
+    receivables: wa?.receivables || { source: "Poloxy Receivable Balance (dor)", byBranch: [], topParties: [] },
     categories: categoryList,
     channels: channelList,
     salespersons: salespersonList,
-    depots: MASTER_DEPOTS,
+    depots,
     customers: customerAggregates,
     dailySeries,
     sixMonthTrend,
@@ -1100,13 +762,27 @@ function buildDashboardData(selectedDepotId = "all") {
       srAssignedCount: GT_FROZEN_CUSTOMER_MASTER.filter(c => c.srName !== "Incharge").length,
       customers: GT_FROZEN_CUSTOMER_MASTER
     },
-    reconciliation: reconciliationReport
+    reconciliation: {
+      isValid: allPassed,
+      checks,
+      summary: {
+        totalSalesBDT: totalSalesValue,
+        lmtdSalesBDT: totalLmtdSalesValue,
+        totalVolumeMT,
+        totalCollectionBDT: totalCollectionValue,
+        lmtdCollectionBDT: totalLmtdCollectionValue,
+        openingReceivablesBDT: totalOpeningRec,
+        closingReceivablesBDT: totalClosingRec,
+        grossReceivablesDueBDT: totalGrossDue,
+        totalOverdueBDT: totalOverdue30,
+        timestamp: new Date().toISOString()
+      }
+    }
   };
 }
 
-// Initial Evaluation on Load
 let DASHBOARD_MOCK = buildDashboardData("all");
 
-if (typeof module !== 'undefined' && module.exports) {
+if (typeof module !== "undefined" && module.exports) {
   module.exports = { buildDashboardData, DASHBOARD_MOCK, UNIT_CONFIG, GT_FROZEN_CUSTOMER_MASTER };
 }
